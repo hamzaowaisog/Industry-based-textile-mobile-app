@@ -10,10 +10,13 @@ import {
   View,
 } from 'react-native';
 
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PdfButton } from '@components/common/PdfButton';
+
+import { formatPKR } from '@utils/helpers/formatCurrency';
 
 import { colors } from '@theme/colors';
 
@@ -31,7 +34,7 @@ const EmptyState = ({
   t,
 }: {
   onAddExpense: () => void;
-  t: (k: string, o?: object) => string;
+  t: TFunction;
 }) => (
   <View style={styles.emptyWrap}>
     <View style={styles.emptyIconBubble}>
@@ -56,6 +59,9 @@ export const ExpenseListComponent = ({
   totalCount,
   summary,
   summaryLoading,
+  summaryLabelKey,
+  summaryLabelName,
+  isFiltered,
   loading,
   refreshing,
   isFetchingNextPage,
@@ -86,6 +92,8 @@ export const ExpenseListComponent = ({
     [isFetchingNextPage],
   );
 
+  const showSummary = !loading && (totalCount > 0 || (isFiltered && !!summary));
+
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <View style={styles.header}>
@@ -103,13 +111,23 @@ export const ExpenseListComponent = ({
         <Text style={styles.headerTitle}>{t('expenses.title')}</Text>
         <Text style={styles.headerSub}>
           {totalCount > 0
-            ? t('expenses.totalCount', { count: totalCount })
+            ? isFiltered && summary
+              ? t('expenses.filteredCount', {
+                  count: summary.entryCount,
+                  total: formatPKR(summary.total),
+                })
+              : t('expenses.totalCount', { count: totalCount })
             : t('expenses.subtitle')}
         </Text>
       </View>
 
-      {!loading && totalCount > 0 && (
-        <ExpenseSummaryCard summary={summary} loading={summaryLoading} />
+      {showSummary && (
+        <ExpenseSummaryCard
+          summary={summary}
+          loading={summaryLoading}
+          labelKey={summaryLabelKey}
+          labelName={summaryLabelName}
+        />
       )}
 
       <View style={styles.filterArea}>
@@ -167,12 +185,16 @@ export const ExpenseListComponent = ({
 
       {loading ? (
         <ExpenseListSkeleton />
-      ) : expenses.length === 0 && !search ? (
+      ) : expenses.length === 0 && !search && !isFiltered ? (
         <EmptyState onAddExpense={onAddExpense} t={t} />
-      ) : expenses.length === 0 && search ? (
+      ) : expenses.length === 0 ? (
         <View style={styles.noResultsWrap}>
           <Text style={styles.noResultsTitle}>{t('common.noResults')}</Text>
-          <Text style={styles.noResultsSub}>{t('common.noResultsSub', { query: search })}</Text>
+          <Text style={styles.noResultsSub}>
+            {search
+              ? t('common.noResultsSub', { query: search })
+              : t('expenses.noFilterResults')}
+          </Text>
         </View>
       ) : (
         <FlatList

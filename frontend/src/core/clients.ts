@@ -7,7 +7,12 @@ import {
   clientUpdateClientById,
 } from '@api/generated/client/client';
 import { reportGetClientDetailById } from '@api/generated/report/report';
-import type { ClientCreateViewModel, ClientDtoPagedList, ClientUpdateViewModel } from '@api/models';
+import type {
+  ClientCreateViewModel,
+  ClientDtoPagedList,
+  ClientGetAllClientsFilteredParams,
+  ClientUpdateViewModel,
+} from '@api/models';
 
 import { parseApiError, parseApiResponse } from '@utils/helpers/apiResponse';
 import { mapApiClientDetail, mapApiClientToRow } from '@utils/helpers/clientMappers';
@@ -40,9 +45,10 @@ export const fetchClientsAsync = async (): Promise<ApiClientItem[]> => {
 export const fetchClientsPageAsync = async (
   page: number,
   pageSize: number,
+  filters: Omit<ClientGetAllClientsFilteredParams, 'page' | 'pageSize'> = {},
 ): Promise<{ items: ClientRow[]; hasNextPage: boolean; totalCount: number }> => {
   try {
-    const res = await clientGetAllClientsFiltered({ page, pageSize });
+    const res = await clientGetAllClientsFiltered({ page, pageSize, ...filters });
     const r = parseApiResponse<ClientDtoPagedList>(res, '');
     if (!r.success || !r.data) return { items: [], hasNextPage: false, totalCount: 0 };
     const items = (r.data.items ?? []).map((item) =>

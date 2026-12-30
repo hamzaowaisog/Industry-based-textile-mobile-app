@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 import type { IconProps } from './icon.types';
 
@@ -253,4 +253,16 @@ export type CalendarToggleProps = {
 
 export type BillNoInlineListProps = {
   billNos: string[];
+};
+
+export type AppErrorBoundaryProps = {
+  children: ReactNode;
+};
+
+export type AppErrorBoundaryState = {
+  hasError: boolean;
+};
+
+export type CrashFallbackProps = {
+  onRestart: () => void;
 };

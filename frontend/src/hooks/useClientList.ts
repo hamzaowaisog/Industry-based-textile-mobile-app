@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
 
-import { useClientStore } from '@stores/clientStore';
+import { CLIENT_FILTER_TYPE_ID_MAP } from '@utils/helpers/clientContent';
 
 import { AppConstants } from '@constants/appConstants';
 import { queryKeys } from '@constants/queryKeys';
@@ -12,18 +12,25 @@ import { queryKeys } from '@constants/queryKeys';
 import { fetchClientsPageAsync } from '../core/clients';
 import type { ClientFilter, ClientRow } from '../types/clients.types';
 import type { ClientStackParamList } from '../types/navigation.types';
+import { useDebouncedValue } from './useDebouncedValue';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useClientList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ClientStackParamList>>();
-  const { prepareDetailLoad } = useClientStore();
+  const isFocused = useRefreshOnFocus(queryKeys.clients.list());
 
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ClientFilter>('all');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
+  const debouncedSearch = useDebouncedValue(
+    search.trim(),
+    AppConstants.PAGINATION.SEARCH_DEBOUNCE_MS,
+  );
+  const clientTypeId = CLIENT_FILTER_TYPE_ID_MAP[filter];
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: ClientRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -31,36 +38,19 @@ export const useClientList = () => {
       string[],
       number
     >({
-      queryKey: queryKeys.clients.list(),
+      queryKey: queryKeys.clients.list(clientTypeId, debouncedSearch),
       queryFn: ({ pageParam }) =>
-        fetchClientsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
+        fetchClientsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE, {
+          clientTypeId: clientTypeId ?? undefined,
+          search: debouncedSearch || undefined,
+        }),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allClients = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
-
-  const rows: ClientRow[] = useMemo(() => {
-    const byType = allClients.filter((c) => {
-      if (filter === 'customers') return c.clientTypeId === AppConstants.CLIENT_TYPE.CUSTOMER;
-      if (filter === 'suppliers') return c.clientTypeId === AppConstants.CLIENT_TYPE.SUPPLIER;
-      return true;
-    });
-
-    if (!search.trim()) return byType;
-    const q = search.toLowerCase();
-    return byType.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.phone ?? '').toLowerCase().includes(q),
-    );
-  }, [allClients, filter, search]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -78,10 +68,9 @@ export const useClientList = () => {
 
   const onRowPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.CLIENT_DETAIL, { clientId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onFab = useCallback(() => {
@@ -97,11 +86,11 @@ export const useClientList = () => {
   }, [downloadPdf]);
 
   return {
-    rows,
+    rows: allClients,
     totalCount,
     search,
     filter,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onRefresh,

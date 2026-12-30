@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -16,32 +16,27 @@ import type { ReportPeriodFilter } from '../types/reports.types';
 import { getCurrentHijriYear } from '../utils/helpers/hijriDate';
 import { computeProfitLossTotals } from '../utils/helpers/reportMappers';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useProfitLossReport = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ReportStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.reports.all);
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
   const [filter, setFilter] = useState<ReportPeriodFilter>({});
   const [calendar, setCalendar] = useState<AppCalendar>('gregorian');
   const hijriMonthsMeta = useMetaStore((s) => s.getList)(AppConstants.META.HIJRI_MONTHS);
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: queryKeys.reports.profitLoss(filter.year, filter.month, calendar),
     queryFn: () => fetchProfitLossAsync(filter.year, filter.month, calendar),
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const rows = data ?? [];
   const totals = useMemo(() => computeProfitLossTotals(rows), [rows]);
 
   const years = useMemo(() => {
-    const currentYear =
-      calendar === 'hijri' ? getCurrentHijriYear() : new Date().getFullYear();
+    const currentYear = calendar === 'hijri' ? getCurrentHijriYear() : new Date().getFullYear();
     return Array.from(
       { length: AppConstants.REPORTS.FILTER_YEARS_COUNT },
       (_, i) => currentYear - i,
@@ -83,7 +78,7 @@ export const useProfitLossReport = () => {
   return {
     rows,
     totals,
-    loading: isFetching,
+    loading: isLoading,
     filter,
     years,
     onYearChange,

@@ -30,7 +30,6 @@ import type {
   PaymentDtoPagedListResponse,
   PaymentDtoResponse,
   PaymentGetAllParams,
-  PaymentGetFilteredParams,
   PaymentGetPdfParams,
   PaymentGetSummaryParams,
   PaymentReverseParams,
@@ -110,7 +109,7 @@ export const usePaymentCreate = <TError = PaymentDtoResponse,
       return useMutation(getPaymentCreateMutationOptions(options), queryClient);
     }
     /**
- * @summary Get all payments paginated. Staff see only their own; Admin sees all.
+ * @summary Get all payments paginated. Optional directionId and search (party name or allocated BillNo) filter before paging. Staff see only their own; Admin sees all.
  */
 export const paymentGetAll = (
     params?: PaymentGetAllParams,
@@ -182,7 +181,7 @@ export function usePaymentGetAll<TData = Awaited<ReturnType<typeof paymentGetAll
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Get all payments paginated. Staff see only their own; Admin sees all.
+ * @summary Get all payments paginated. Optional directionId and search (party name or allocated BillNo) filter before paging. Staff see only their own; Admin sees all.
  */
 
 export function usePaymentGetAll<TData = Awaited<ReturnType<typeof paymentGetAll>>, TError = unknown>(
@@ -593,99 +592,6 @@ export function usePaymentGetByClient<TData = Awaited<ReturnType<typeof paymentG
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPaymentGetByClientQueryOptions(clientId,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-
-
-
-
-
-/**
- * @summary Filter payments by clientId, directionId, modeId, date range, and reversed flag.
- */
-export const paymentGetFiltered = (
-    params?: PaymentGetFilteredParams,
- signal?: AbortSignal
-) => {
-
-
-      return axiosInstance<PaymentDtoListResponse>(
-      {url: `/api/Payment/filtered`, method: 'GET',
-        params, signal
-    },
-      );
-    }
-
-
-
-
-export const getPaymentGetFilteredQueryKey = (params?: PaymentGetFilteredParams,) => {
-    return [
-    `/api/Payment/filtered`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getPaymentGetFilteredQueryOptions = <TData = Awaited<ReturnType<typeof paymentGetFiltered>>, TError = unknown>(params?: PaymentGetFilteredParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getPaymentGetFilteredQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof paymentGetFiltered>>> = ({ signal }) => paymentGetFiltered(params, signal);
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type PaymentGetFilteredQueryResult = NonNullable<Awaited<ReturnType<typeof paymentGetFiltered>>>
-export type PaymentGetFilteredQueryError = unknown
-
-
-export function usePaymentGetFiltered<TData = Awaited<ReturnType<typeof paymentGetFiltered>>, TError = unknown>(
- params: undefined |  PaymentGetFilteredParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof paymentGetFiltered>>,
-          TError,
-          Awaited<ReturnType<typeof paymentGetFiltered>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePaymentGetFiltered<TData = Awaited<ReturnType<typeof paymentGetFiltered>>, TError = unknown>(
- params?: PaymentGetFilteredParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof paymentGetFiltered>>,
-          TError,
-          Awaited<ReturnType<typeof paymentGetFiltered>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePaymentGetFiltered<TData = Awaited<ReturnType<typeof paymentGetFiltered>>, TError = unknown>(
- params?: PaymentGetFilteredParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Filter payments by clientId, directionId, modeId, date range, and reversed flag.
- */
-
-export function usePaymentGetFiltered<TData = Awaited<ReturnType<typeof paymentGetFiltered>>, TError = unknown>(
- params?: PaymentGetFilteredParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof paymentGetFiltered>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getPaymentGetFilteredQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

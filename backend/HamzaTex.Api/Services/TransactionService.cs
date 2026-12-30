@@ -195,7 +195,7 @@ public class TransactionService : ITransactionService
 
     public async Task<Response<TransactionDto>> CreateAsync(CreateTransactionDto model, int userId)
     {
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
         var transDateHijri = string.IsNullOrWhiteSpace(model.TransDateHijri)
             ? HijriDateHelper.ToHijriString(model.TransDate, hijriOffset)
             : model.TransDateHijri;

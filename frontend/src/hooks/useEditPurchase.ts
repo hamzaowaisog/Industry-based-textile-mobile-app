@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
 import { useMetaStore } from '@stores/metaStore';
@@ -11,17 +12,16 @@ import { usePurchaseStore } from '@stores/purchaseStore';
 
 import i18n from '@utils/i18n';
 import { showError, showSuccess } from '@utils/toast';
-import {
-  editPurchaseStep2Schema,
-} from '@utils/validation/purchaseValidation';
+import { editPurchaseStep2Schema } from '@utils/validation/purchaseValidation';
 
 import { AppConstants } from '@constants/appConstants';
 
-import { updatePurchaseHeaderAsync, updatePurchaseLinesAsync } from '../core/purchases';
+import { purchaseDetailQuery } from '../core/detailQueries';
 import { fetchProductsAsync } from '../core/products';
+import { updatePurchaseHeaderAsync, updatePurchaseLinesAsync } from '../core/purchases';
 import type { PurchaseStackParamList } from '../types/navigation.types';
-import type { EditPurchaseFormValues, PurchaseLineFormValues } from '../types/purchases.types';
 import type { ProductPickerItem } from '../types/products.types';
+import type { EditPurchaseFormValues, PurchaseLineFormValues } from '../types/purchases.types';
 
 const EMPTY_LINE: PurchaseLineFormValues = {
   productId: 0,
@@ -33,7 +33,10 @@ const EMPTY_LINE: PurchaseLineFormValues = {
 
 export const useEditPurchase = (purchaseId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<PurchaseStackParamList>>();
-  const { currentPurchase, detailLoading, fetchPurchaseDetail } = usePurchaseStore();
+  const {} = usePurchaseStore();
+  const { data: currentPurchase = null, isLoading: detailLoading } = useQuery(
+    purchaseDetailQuery(purchaseId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const [step, setStep] = useState<number>(AppConstants.PURCHASE_WIZARD.STEP_SUPPLIER);
@@ -98,10 +101,7 @@ export const useEditPurchase = (purchaseId: number) => {
 
   // Pre-fill when purchase loads
   useEffect(() => {
-    if (!currentPurchase || currentPurchase.id !== purchaseId) {
-      void fetchPurchaseDetail(purchaseId);
-      return;
-    }
+    if (!currentPurchase) return;
     const filled: EditPurchaseFormValues = {
       paymentTypeId: currentPurchase.paymentTypeId,
       notes: currentPurchase.notes ?? '',
@@ -158,18 +158,12 @@ export const useEditPurchase = (purchaseId: number) => {
           (l) => !l.productId || !parseFloat(l.qty) || !parseFloat(l.unitCost),
         );
         if (hasInvalid) {
-          showError(
-            i18n.t('purchases.edit.errorTitle'),
-            i18n.t('purchases.edit.incompleteLines'),
-          );
+          showError(i18n.t('purchases.edit.errorTitle'), i18n.t('purchases.edit.incompleteLines'));
           return;
         }
         setStep((s) => s + 1);
       } catch {
-        showError(
-          i18n.t('purchases.edit.errorTitle'),
-          i18n.t('purchases.edit.noLinesError'),
-        );
+        showError(i18n.t('purchases.edit.errorTitle'), i18n.t('purchases.edit.noLinesError'));
       }
       return;
     }

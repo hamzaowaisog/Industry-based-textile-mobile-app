@@ -16,14 +16,14 @@ public interface IPaymentService
     Task<Response<PaymentDto>> CreateAsync(CreatePaymentDto model, int userId);
     /// <summary>Get payment by ID with allocations. Admin can access any payment; non-admins only their own.</summary>
     Task<Response<PaymentDto>> GetByIdAsync(int id, int userId, bool isAdmin);
-    /// <summary>Get all payments paginated. Admin sees all; non-admins see only their own payments.</summary>
-    Task<Response<PagedList<PaymentDto>>> GetAllPaginatedAsync(int page, int pageSize, bool includeReversed, int userId, bool isAdmin);
+    /// <summary>Get all payments paginated, optionally filtered by direction and a search on party name or allocated BillNo (applied before paging). Admin sees all; non-admins see only their own payments.</summary>
+    Task<Response<PagedList<PaymentDto>>> GetAllPaginatedAsync(int page, int pageSize, bool includeReversed, int userId, bool isAdmin, int? directionId = null, string? search = null);
     /// <summary>Get aggregate received/paid totals and total count across the full (non-paginated) payment set, excluding reversed payments. Admin sees all; non-admins see only their own payments.</summary>
     Task<Response<PaymentSummaryDto>> GetSummaryAsync(bool includeReversed, int userId, bool isAdmin);
     /// <summary>Get all payments for a specific client. Admin sees all; non-admins see only their own.</summary>
     Task<Response<List<PaymentDto>>> GetAllByClientIdAsync(int clientId, int userId, bool isAdmin);
-    /// <summary>Filter payments by clientId, directionId, modeId, date range, and reversed flag. Admin sees all matches; non-admins see only their own.</summary>
-    Task<Response<List<PaymentDto>>> GetFilteredAsync(int? clientId, int? directionId, int? modeId, DateOnly? dateFrom, DateOnly? dateTo, bool includeReversed, int userId, bool isAdmin);
+    /// <summary>Get all payments (unpaginated). Admin sees all; non-admins see only their own. Used for PDF export.</summary>
+    Task<Response<List<PaymentDto>>> GetAllAsync(bool includeReversed, int userId, bool isAdmin);
     /// <summary>Update payment notes, date, and mode only. Amount and client cannot be changed. Admin can update any payment; non-admins only their own.</summary>
     Task<Response<PaymentDto>> UpdateByIdAsync(int id, UpdatePaymentDto model, int userId, bool isAdmin);
     /// <summary>Reverse a payment (wrong amount). Creates a reversing Transaction + reversal Payment. Original is marked IsReversed=true.</summary>
@@ -106,42 +106,46 @@ public class PaymentService : IPaymentService
             .Where(a => (a.OrderId ?? 0) > 0 || (a.PurchaseId ?? 0) > 0)
             .ToList();
 
-        // Build allocations (manual or FIFO)
-        List<(int? OrderId, int? PurchaseId, decimal Amount)> allocations;
-        if (providedAllocations.Count > 0)
-        {
-            model.Allocations = providedAllocations;
-            var validationError = await ValidateManualAllocations(model);
-            if (validationError is not null)
-                return Response<PaymentDto>.ErrorResponse("Validation failed", validationError);
-
-            allocations = model.Allocations
-                .Select(a => (a.OrderId, a.PurchaseId, a.AllocatedAmount))
-                .ToList();
-
-            var remaining = model.Amount - allocations.Sum(a => a.Amount);
-            if (remaining > 0)
-            {
-                var swept = await BuildFifoAllocations(model.PartyClientId, model.PaymentDirectionId, remaining, allocations);
-                allocations.AddRange(swept);
-            }
-        }
-        else
-        {
-            allocations = await BuildFifoAllocations(model.PartyClientId, model.PaymentDirectionId, model.Amount);
-        }
-
         // Determine ledger posting values
         var (transCategoryId, transTypeId) = GetLedgerPosting(model.PaymentDirectionId, model.TransModeId);
 
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
         var paymentDateHijri = string.IsNullOrWhiteSpace(model.PaymentDateHijri)
             ? HijriDateHelper.ToHijriString(model.PaymentDate, hijriOffset)
             : model.PaymentDateHijri;
 
-        using var txn = await _db.Database.BeginTransactionAsync();
+        var ownTransaction = _db.Database.CurrentTransaction == null;
+        var txn = ownTransaction ? await _db.Database.BeginTransactionAsync() : null;
         try
         {
+            // Outstanding amounts are read under the lock, so parallel payments can't fill the same order twice.
+            await _db.LockClientsAsync(model.PartyClientId);
+
+            // Build allocations (manual or FIFO)
+            List<(int? OrderId, int? PurchaseId, decimal Amount)> allocations;
+            if (providedAllocations.Count > 0)
+            {
+                model.Allocations = providedAllocations;
+                var validationError = await ValidateManualAllocations(model);
+                if (validationError is not null)
+                    return Response<PaymentDto>.ErrorResponse("Validation failed", validationError);
+
+                allocations = model.Allocations
+                    .Select(a => (a.OrderId, a.PurchaseId, a.AllocatedAmount))
+                    .ToList();
+
+                var remaining = model.Amount - allocations.Sum(a => a.Amount);
+                if (remaining > 0)
+                {
+                    var swept = await BuildFifoAllocations(model.PartyClientId, model.PaymentDirectionId, remaining, allocations);
+                    allocations.AddRange(swept);
+                }
+            }
+            else
+            {
+                allocations = await BuildFifoAllocations(model.PartyClientId, model.PaymentDirectionId, model.Amount);
+            }
+
             var payment = new Payment
             {
                 PartyClientId = model.PartyClientId,
@@ -174,19 +178,17 @@ public class PaymentService : IPaymentService
                 allocationEntities.Add(allocEntity);
             }
 
-            // Stamp InvoiceId on each allocation
+            // Stamp InvoiceId on each allocation — batch-loaded once instead of one query per allocation.
+            var (invoiceIdsByOrder, invoiceIdsByPurchase) = await GetInvoiceIdsAsync(
+                allocationEntities.Where(a => a.OrderId.HasValue).Select(a => a.OrderId!.Value),
+                allocationEntities.Where(a => a.PurchaseId.HasValue).Select(a => a.PurchaseId!.Value));
+
             foreach (var alloc in allocationEntities)
             {
-                if (alloc.OrderId.HasValue)
-                {
-                    var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == alloc.OrderId);
-                    if (inv is not null) alloc.InvoiceId = inv.Id;
-                }
-                else if (alloc.PurchaseId.HasValue)
-                {
-                    var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.PurchaseId == alloc.PurchaseId);
-                    if (inv is not null) alloc.InvoiceId = inv.Id;
-                }
+                if (alloc.OrderId.HasValue && invoiceIdsByOrder.TryGetValue(alloc.OrderId.Value, out var orderInvId))
+                    alloc.InvoiceId = orderInvId;
+                else if (alloc.PurchaseId.HasValue && invoiceIdsByPurchase.TryGetValue(alloc.PurchaseId.Value, out var purchaseInvId))
+                    alloc.InvoiceId = purchaseInvId;
             }
 
             // Post Transaction to ledger
@@ -224,7 +226,7 @@ public class PaymentService : IPaymentService
             foreach (var invoiceId in affectedInvoiceIds)
                 await _invoiceService.TryMarkPaidAsync(invoiceId);
 
-            await txn.CommitAsync();
+            if (ownTransaction) await txn!.CommitAsync();
 
             // Push notification
             var notifType = model.PaymentDirectionId == DirectionReceived ? "payment_received" : "payment_paid";
@@ -232,21 +234,25 @@ public class PaymentService : IPaymentService
             var notifBody = model.PaymentDirectionId == DirectionReceived
                 ? $"{client.Name ?? "Client"} paid PKR {model.Amount:F2}"
                 : $"PKR {model.Amount:F2} paid to {client.Name ?? "Client"}";
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = notifType,
                 Title = notifTitle,
                 Body = notifBody,
                 EntityId = payment.Id
-            }); } catch { }
+            });
 
             return await GetByIdInternalAsync(payment.Id);
         }
         catch
         {
-            await txn.RollbackAsync();
+            if (ownTransaction) await txn!.RollbackAsync();
             throw;
+        }
+        finally
+        {
+            if (txn is not null) await txn.DisposeAsync();
         }
     }
 
@@ -268,14 +274,7 @@ public class PaymentService : IPaymentService
 
     private async Task<Response<PaymentDto>> GetByIdInternalAsync(int id)
     {
-        var payment = await _db.Payments
-            .AsNoTracking()
-            .Include(p => p.PartyClient)
-            .Include(p => p.PaymentDirection)
-            .Include(p => p.TransMode)
-            .Include(p => p.User)
-            .Include(p => p.Allocations).ThenInclude(a => a.Order)
-            .Include(p => p.Allocations).ThenInclude(a => a.Purchase)
+        var payment = await PaymentQueryWithIncludes()
             .FirstOrDefaultAsync(p => p.Id == id);
 
         if (payment is null)
@@ -284,23 +283,37 @@ public class PaymentService : IPaymentService
         return Response<PaymentDto>.SuccessResponse(MapToDto(payment), "Payment retrieved.");
     }
 
-    public async Task<Response<PagedList<PaymentDto>>> GetAllPaginatedAsync(int page, int pageSize, bool includeReversed, int userId, bool isAdmin)
-    {
-        var query = _db.Payments
+    /// <summary>Base query with the standard Payment includes — single source of truth, was duplicated across 4 read methods.</summary>
+    private IQueryable<Payment> PaymentQueryWithIncludes() =>
+        _db.Payments
             .AsNoTracking()
             .Include(p => p.PartyClient)
             .Include(p => p.PaymentDirection)
             .Include(p => p.TransMode)
             .Include(p => p.User)
             .Include(p => p.Allocations).ThenInclude(a => a.Order)
-            .Include(p => p.Allocations).ThenInclude(a => a.Purchase)
-            .AsQueryable();
+            .Include(p => p.Allocations).ThenInclude(a => a.Purchase);
+
+    public async Task<Response<PagedList<PaymentDto>>> GetAllPaginatedAsync(int page, int pageSize, bool includeReversed, int userId, bool isAdmin, int? directionId = null, string? search = null)
+    {
+        var query = PaymentQueryWithIncludes();
 
         if (!isAdmin)
             query = query.Where(p => p.UserId == userId);
 
         if (!includeReversed)
             query = query.Where(p => p.OriginalPaymentId == null);
+
+        if (directionId.HasValue)
+            query = query.Where(p => p.PaymentDirectionId == directionId.Value);
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(p => p.PartyClient!.Name.Contains(term) ||
+                p.Allocations.Any(a => (a.Order != null && a.Order.BillNo != null && a.Order.BillNo.Contains(term)) ||
+                                       (a.Purchase != null && a.Purchase.BillNo != null && a.Purchase.BillNo.Contains(term))));
+        }
 
         query = query.OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id);
 
@@ -331,16 +344,8 @@ public class PaymentService : IPaymentService
 
     public async Task<Response<List<PaymentDto>>> GetAllByClientIdAsync(int clientId, int userId, bool isAdmin)
     {
-        var query = _db.Payments
-            .AsNoTracking()
-            .Include(p => p.PartyClient)
-            .Include(p => p.PaymentDirection)
-            .Include(p => p.TransMode)
-            .Include(p => p.User)
-            .Include(p => p.Allocations).ThenInclude(a => a.Order)
-            .Include(p => p.Allocations).ThenInclude(a => a.Purchase)
-            .Where(p => p.PartyClientId == clientId)
-            .AsQueryable();
+        var query = PaymentQueryWithIncludes()
+            .Where(p => p.PartyClientId == clientId);
 
         if (!isAdmin)
             query = query.Where(p => p.UserId == userId);
@@ -351,28 +356,13 @@ public class PaymentService : IPaymentService
             payments.Select(MapToDto).ToList(), "Payments retrieved.");
     }
 
-    public async Task<Response<List<PaymentDto>>> GetFilteredAsync(
-        int? clientId, int? directionId, int? modeId,
-        DateOnly? dateFrom, DateOnly? dateTo, bool includeReversed, int userId, bool isAdmin)
+    public async Task<Response<List<PaymentDto>>> GetAllAsync(bool includeReversed, int userId, bool isAdmin)
     {
-        var query = _db.Payments
-            .AsNoTracking()
-            .Include(p => p.PartyClient)
-            .Include(p => p.PaymentDirection)
-            .Include(p => p.TransMode)
-            .Include(p => p.User)
-            .Include(p => p.Allocations).ThenInclude(a => a.Order)
-            .Include(p => p.Allocations).ThenInclude(a => a.Purchase)
-            .AsQueryable();
+        var query = PaymentQueryWithIncludes();
 
         if (!isAdmin)
             query = query.Where(p => p.UserId == userId);
 
-        if (clientId.HasValue) query = query.Where(p => p.PartyClientId == clientId);
-        if (directionId.HasValue) query = query.Where(p => p.PaymentDirectionId == directionId);
-        if (modeId.HasValue) query = query.Where(p => p.TransModeId == modeId);
-        if (dateFrom.HasValue) query = query.Where(p => p.PaymentDate >= dateFrom.Value);
-        if (dateTo.HasValue) query = query.Where(p => p.PaymentDate <= dateTo.Value);
         if (!includeReversed) query = query.Where(p => p.OriginalPaymentId == null);
 
         var list = await query.OrderByDescending(p => p.PaymentDate).ToListAsync();
@@ -390,13 +380,27 @@ public class PaymentService : IPaymentService
             return Response<PaymentDto>.ErrorResponse("Not found", "Payment not found.");
         if (!isAdmin && payment.UserId != userId)
             return Response<PaymentDto>.ErrorResponse("Not found", "Payment not found.");
-        if (payment.IsReversed)
-            return Response<PaymentDto>.ErrorResponse("Invalid operation", "Cannot update a reversed payment.");
+        if (payment.IsReversed || payment.OriginalPaymentId.HasValue)
+            return Response<PaymentDto>.ErrorResponse("Invalid operation", "Cannot update a reversed payment or its reversal.");
 
         payment.TransModeId = model.TransModeId;
-        if (model.PaymentDate.HasValue)
+        if (model.PaymentDate.HasValue && model.PaymentDate.Value != payment.PaymentDate)
+        {
             payment.PaymentDate = model.PaymentDate.Value;
+            payment.PaymentDateHijri = HijriDateHelper.ToHijriString(payment.PaymentDate, await _db.GetHijriOffsetAsync());
+        }
         payment.Notes = model.Notes;
+
+        // Keep the ledger row in step: reports read the date and category from there.
+        var transaction = payment.TransactionId.HasValue ? await _db.Transactions.FindAsync(payment.TransactionId.Value) : null;
+        if (transaction is not null)
+        {
+            transaction.TransModeId = payment.TransModeId;
+            transaction.TransCategoryId = GetLedgerPosting(payment.PaymentDirectionId ?? 0, payment.TransModeId ?? 0).transCategoryId;
+            transaction.TransDate = payment.PaymentDate;
+            transaction.TransDateHijri = payment.PaymentDateHijri;
+            transaction.Notes = $"Payment #{payment.Id}: {payment.Notes}";
+        }
         await _db.SaveChangesAsync();
 
         return await GetByIdInternalAsync(id);
@@ -408,10 +412,7 @@ public class PaymentService : IPaymentService
 
     public async Task<Response<PaymentDto>> ReverseAsync(int id, string? notes, int adminUserId)
     {
-        var original = await _db.Payments
-            .Include(p => p.Allocations)
-            .FirstOrDefaultAsync(p => p.Id == id);
-
+        var original = await _db.Payments.FirstOrDefaultAsync(p => p.Id == id);
         if (original is null)
             return Response<PaymentDto>.ErrorResponse("Not found", "Payment not found.");
         if (original.IsReversed)
@@ -422,9 +423,18 @@ public class PaymentService : IPaymentService
         var (transCategoryId, transTypeId) = GetLedgerPosting(original.PaymentDirectionId ?? 0, original.TransModeId ?? 0);
         int reversalTransTypeId = transTypeId == TransTypeCredit ? TransTypeDebit : TransTypeCredit;
 
-        using var txn = await _db.Database.BeginTransactionAsync();
+        var ownTransaction = _db.Database.CurrentTransaction == null;
+        var txn = ownTransaction ? await _db.Database.BeginTransactionAsync() : null;
         try
         {
+            await _db.LockClientsAsync(original.PartyClientId);
+
+            // Claim the original first, so a simultaneous reversal, edit or delete is rejected here. It must come
+            // before the inserts: their foreign key locks this row too, and two reversals would then deadlock.
+            original.IsReversed = true;
+            await _db.SaveChangesAsync();
+            await _db.Entry(original).Collection(p => p.Allocations).LoadAsync();
+
             // Reversing transaction (negates cash flow)
             var originalSingleAlloc = original.Allocations.Count == 1 ? original.Allocations.First() : null;
             var originalSingleInvoiceId = original.Allocations.Count == 1 ? original.Allocations.First().InvoiceId : null;
@@ -432,7 +442,7 @@ public class PaymentService : IPaymentService
                 ? -original.Amount
                 : original.Amount;
             var reversalDate = DateOnly.FromDateTime(DateTime.UtcNow);
-            var reversalHijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+            var reversalHijriOffset = await _db.GetHijriOffsetAsync();
 
             var reversalTransaction = new Transaction
             {
@@ -474,28 +484,31 @@ public class PaymentService : IPaymentService
             // Remove original allocations
             _db.PaymentAllocations.RemoveRange(original.Allocations);
 
-            // Mark original as reversed
-            original.IsReversed = true;
+            // Link the original to its reversal
             original.ReversedByPaymentId = reversalPayment.Id;
             await _db.SaveChangesAsync();
 
-            await txn.CommitAsync();
+            if (ownTransaction) await txn!.CommitAsync();
 
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = adminUserId,
                 Type = "payment_reversed",
                 Title = "Payment Reversed",
                 Body = $"Payment of PKR {original.Amount:F2} has been reversed",
                 EntityId = reversalPayment.Id
-            }); } catch { }
+            });
 
             return await GetByIdInternalAsync(reversalPayment.Id);
         }
         catch
         {
-            await txn.RollbackAsync();
+            if (ownTransaction) await txn!.RollbackAsync();
             throw;
+        }
+        finally
+        {
+            if (txn is not null) await txn.DisposeAsync();
         }
     }
 
@@ -517,25 +530,47 @@ public class PaymentService : IPaymentService
         if (original.PaymentDirectionId == DirectionReceived && correctClient.ClientTypeId != ClientTypeCustomer)
             return Response<PaymentDto>.ErrorResponse("Validation failed", "Received payments can only be assigned to Customers.");
 
-        // Step 1: Reverse the original
-        var reverseResult = await ReverseAsync(id, model.Notes ?? "Wrong client — corrected", adminUserId);
-        if (!reverseResult.Success)
-            return reverseResult;
-
-        // Step 2: Create correction payment for correct client
-        var correctionDto = new CreatePaymentDto
+        using var txn = await _db.Database.BeginTransactionAsync();
+        try
         {
-            PartyClientId = model.CorrectClientId,
-            PaymentDirectionId = original.PaymentDirectionId ?? DirectionAdjustment,
-            TransModeId = original.TransModeId ?? ModeCash,
-            Amount = original.Amount,
-            PaymentDate = original.PaymentDate,
-            PaymentDateHijri = original.PaymentDateHijri,
-            Notes = $"CORRECTION for Payment #{original.Id}: {model.Notes}",
-            Allocations = new List<AllocationItemDto>() // auto-FIFO on correct client
-        };
+            await _db.LockClientsAsync(original.PartyClientId, model.CorrectClientId);
 
-        return await CreateAsync(correctionDto, adminUserId);
+            // Step 1: Reverse the original
+            var reverseResult = await ReverseAsync(id, model.Notes ?? "Wrong client — corrected", adminUserId);
+            if (!reverseResult.Success)
+            {
+                await txn.RollbackAsync();
+                return reverseResult;
+            }
+
+            // Step 2: Create correction payment for correct client
+            var correctionDto = new CreatePaymentDto
+            {
+                PartyClientId = model.CorrectClientId,
+                PaymentDirectionId = original.PaymentDirectionId ?? DirectionAdjustment,
+                TransModeId = original.TransModeId ?? ModeCash,
+                Amount = original.Amount,
+                PaymentDate = original.PaymentDate,
+                PaymentDateHijri = original.PaymentDateHijri,
+                Notes = $"CORRECTION for Payment #{original.Id}: {model.Notes}",
+                Allocations = new List<AllocationItemDto>() // auto-FIFO on correct client
+            };
+
+            var createResult = await CreateAsync(correctionDto, adminUserId);
+            if (!createResult.Success)
+            {
+                await txn.RollbackAsync();
+                return createResult;
+            }
+
+            await txn.CommitAsync();
+            return createResult;
+        }
+        catch
+        {
+            await txn.RollbackAsync();
+            throw;
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -578,17 +613,20 @@ public class PaymentService : IPaymentService
 
     public async Task<Response> DeleteByIdAsync(int id)
     {
-        var payment = await _db.Payments
-            .Include(p => p.Allocations)
-            .FirstOrDefaultAsync(p => p.Id == id);
-
+        var payment = await _db.Payments.FirstOrDefaultAsync(p => p.Id == id);
         if (payment is null)
             return Response.ErrorResponse("Not found", "Payment not found.");
+        // Deleting one half of the pair would leave the other half alone in the ledger.
+        if (payment.IsReversed || payment.OriginalPaymentId.HasValue)
+            return Response.ErrorResponse("Invalid operation", "Cannot delete a reversed payment or its reversal.");
 
         using var txn = await _db.Database.BeginTransactionAsync();
         try
         {
+            await _db.LockClientsAsync(payment.PartyClientId);
+
             // Remove allocations
+            await _db.Entry(payment).Collection(p => p.Allocations).LoadAsync();
             _db.PaymentAllocations.RemoveRange(payment.Allocations);
 
             // Remove linked transaction if exists
@@ -618,18 +656,22 @@ public class PaymentService : IPaymentService
 
     public async Task ApplyUnallocatedCreditAsync(int clientId, int? orderId, int? purchaseId)
     {
-        // Calculate outstanding balance on the newly delivered document
+        // Under the lock, so parallel deliveries can't spend the same advance payment twice.
+        await using var txn = await _db.Database.BeginTransactionAsync();
+        await _db.LockClientsAsync(clientId);
+
+        // Calculate outstanding balance on the newly delivered document (it may have been cancelled meanwhile)
         decimal documentTotal = 0;
         if (orderId.HasValue)
         {
-            var order = await _db.Orders.Include(o => o.OrderLines).FirstOrDefaultAsync(o => o.Id == orderId.Value);
-            if (order is null) return;
+            var order = await _db.Orders.AsNoTracking().Include(o => o.OrderLines).FirstOrDefaultAsync(o => o.Id == orderId.Value);
+            if (order?.StatusId != StatusDelivered) return;
             documentTotal = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
         }
         else if (purchaseId.HasValue)
         {
-            var purchase = await _db.Purchases.Include(p => p.PurchaseLines).FirstOrDefaultAsync(p => p.Id == purchaseId.Value);
-            if (purchase is null) return;
+            var purchase = await _db.Purchases.AsNoTracking().Include(p => p.PurchaseLines).FirstOrDefaultAsync(p => p.Id == purchaseId.Value);
+            if (purchase?.StatusId != StatusDelivered) return;
             documentTotal = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
         }
 
@@ -647,6 +689,13 @@ public class PaymentService : IPaymentService
             .OrderBy(p => p.PaymentDate).ThenBy(p => p.Id)
             .ToListAsync();
 
+        // orderId/purchaseId are fixed for this whole call — look up the invoice once, not once per payment iteration.
+        int? sharedInvoiceId = null;
+        if (orderId.HasValue)
+            sharedInvoiceId = (await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == orderId))?.Id;
+        else if (purchaseId.HasValue)
+            sharedInvoiceId = (await _db.Invoices.FirstOrDefaultAsync(i => i.PurchaseId == purchaseId))?.Id;
+
         foreach (var payment in payments)
         {
             if (outstanding <= 0) break;
@@ -662,20 +711,9 @@ public class PaymentService : IPaymentService
                 OrderId = orderId,
                 PurchaseId = purchaseId,
                 AllocatedAmount = toAllocate,
+                InvoiceId = sharedInvoiceId,
                 CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
             };
-
-            // Stamp InvoiceId on auto-allocation
-            if (orderId.HasValue)
-            {
-                var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.OrderId == orderId);
-                if (inv is not null) autoAlloc.InvoiceId = inv.Id;
-            }
-            else if (purchaseId.HasValue)
-            {
-                var inv = await _db.Invoices.FirstOrDefaultAsync(i => i.PurchaseId == purchaseId);
-                if (inv is not null) autoAlloc.InvoiceId = inv.Id;
-            }
 
             _db.PaymentAllocations.Add(autoAlloc);
             outstanding -= toAllocate;
@@ -683,34 +721,100 @@ public class PaymentService : IPaymentService
 
         if (_db.ChangeTracker.HasChanges())
             await _db.SaveChangesAsync();
+        await txn.CommitAsync();
     }
 
     // ──────────────────────────────────────────────────────────────────────────
     // PRIVATE HELPERS
     // ──────────────────────────────────────────────────────────────────────────
 
+    /// <summary>Batch-loads invoice IDs keyed by order/purchase ID, avoiding one query per allocation in the caller's loop.</summary>
+    private async Task<(Dictionary<int, int> ByOrderId, Dictionary<int, int> ByPurchaseId)> GetInvoiceIdsAsync(
+        IEnumerable<int> orderIds, IEnumerable<int> purchaseIds)
+    {
+        var orderIdList = orderIds.Distinct().ToList();
+        var purchaseIdList = purchaseIds.Distinct().ToList();
+
+        var byOrderId = orderIdList.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.Invoices
+                .Where(i => i.OrderId != null && orderIdList.Contains(i.OrderId.Value))
+                .ToDictionaryAsync(i => i.OrderId!.Value, i => i.Id);
+
+        var byPurchaseId = purchaseIdList.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.Invoices
+                .Where(i => i.PurchaseId != null && purchaseIdList.Contains(i.PurchaseId.Value))
+                .ToDictionaryAsync(i => i.PurchaseId!.Value, i => i.Id);
+
+        return (byOrderId, byPurchaseId);
+    }
+
+    /// <summary>Batch-sums already-allocated amounts per order, avoiding one SumAsync per order in the caller's loop.</summary>
+    private async Task<Dictionary<int, decimal>> GetAllocatedAmountsByOrderIdsAsync(IEnumerable<int> orderIds)
+    {
+        var ids = orderIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<int, decimal>();
+
+        return await _db.PaymentAllocations
+            .Where(a => a.OrderId != null && ids.Contains(a.OrderId.Value)
+                && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
+            .GroupBy(a => a.OrderId!.Value)
+            .Select(g => new { OrderId = g.Key, Total = g.Sum(a => a.AllocatedAmount) })
+            .ToDictionaryAsync(x => x.OrderId, x => x.Total);
+    }
+
+    /// <summary>Batch-sums already-allocated amounts per purchase, avoiding one SumAsync per purchase in the caller's loop.</summary>
+    private async Task<Dictionary<int, decimal>> GetAllocatedAmountsByPurchaseIdsAsync(IEnumerable<int> purchaseIds)
+    {
+        var ids = purchaseIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<int, decimal>();
+
+        return await _db.PaymentAllocations
+            .Where(a => a.PurchaseId != null && ids.Contains(a.PurchaseId.Value)
+                && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
+            .GroupBy(a => a.PurchaseId!.Value)
+            .Select(g => new { PurchaseId = g.Key, Total = g.Sum(a => a.AllocatedAmount) })
+            .ToDictionaryAsync(x => x.PurchaseId, x => x.Total);
+    }
+
     private async Task<string?> ValidateManualAllocations(CreatePaymentDto model)
     {
-        decimal totalAllocated = 0;
         foreach (var alloc in model.Allocations)
         {
             if (alloc.OrderId.HasValue && alloc.PurchaseId.HasValue)
                 return "An allocation cannot have both OrderId and PurchaseId set.";
             if (!alloc.OrderId.HasValue && !alloc.PurchaseId.HasValue)
                 return "Each allocation must have either an OrderId or a PurchaseId.";
+        }
 
+        // Batch-load orders/purchases and their allocated totals once instead of per-allocation.
+        var orderIds = model.Allocations.Where(a => a.OrderId.HasValue).Select(a => a.OrderId!.Value).Distinct().ToList();
+        var purchaseIds = model.Allocations.Where(a => a.PurchaseId.HasValue).Select(a => a.PurchaseId!.Value).Distinct().ToList();
+
+        var orders = orderIds.Count == 0
+            ? new List<Order>()
+            : await _db.Orders.Include(o => o.OrderLines).Where(o => orderIds.Contains(o.Id)).ToListAsync();
+        var purchases = purchaseIds.Count == 0
+            ? new List<Purchase>()
+            : await _db.Purchases.Include(p => p.PurchaseLines).Where(p => purchaseIds.Contains(p.Id)).ToListAsync();
+
+        var ordersById = orders.ToDictionary(o => o.Id);
+        var purchasesById = purchases.ToDictionary(p => p.Id);
+        var allocatedByOrder = await GetAllocatedAmountsByOrderIdsAsync(orderIds);
+        var allocatedByPurchase = await GetAllocatedAmountsByPurchaseIdsAsync(purchaseIds);
+
+        decimal totalAllocated = 0;
+        foreach (var alloc in model.Allocations)
+        {
             if (alloc.OrderId.HasValue)
             {
-                var order = await _db.Orders
-                    .Include(o => o.OrderLines)
-                    .FirstOrDefaultAsync(o => o.Id == alloc.OrderId.Value);
-                if (order is null) return $"Order #{alloc.OrderId} not found.";
+                if (!ordersById.TryGetValue(alloc.OrderId.Value, out var order))
+                    return $"Order #{alloc.OrderId} not found.";
                 if (order.StatusId != StatusDelivered) return $"Order #{alloc.OrderId} is not yet delivered and cannot receive payment.";
 
                 var orderTotal = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
-                var alreadyAllocated = await _db.PaymentAllocations
-                    .Where(a => a.OrderId == alloc.OrderId && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
-                    .SumAsync(a => (decimal?)a.AllocatedAmount) ?? 0;
+                var alreadyAllocated = allocatedByOrder.GetValueOrDefault(alloc.OrderId.Value);
                 var outstanding = orderTotal - alreadyAllocated;
 
                 if (alloc.AllocatedAmount > outstanding)
@@ -719,16 +823,12 @@ public class PaymentService : IPaymentService
 
             if (alloc.PurchaseId.HasValue)
             {
-                var purchase = await _db.Purchases
-                    .Include(p => p.PurchaseLines)
-                    .FirstOrDefaultAsync(p => p.Id == alloc.PurchaseId.Value);
-                if (purchase is null) return $"Purchase #{alloc.PurchaseId} not found.";
+                if (!purchasesById.TryGetValue(alloc.PurchaseId.Value, out var purchase))
+                    return $"Purchase #{alloc.PurchaseId} not found.";
                 if (purchase.StatusId != StatusDelivered) return $"Purchase #{alloc.PurchaseId} is not yet delivered and cannot receive payment.";
 
                 var purchaseTotal = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
-                var alreadyAllocated = await _db.PaymentAllocations
-                    .Where(a => a.PurchaseId == alloc.PurchaseId && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
-                    .SumAsync(a => (decimal?)a.AllocatedAmount) ?? 0;
+                var alreadyAllocated = allocatedByPurchase.GetValueOrDefault(alloc.PurchaseId.Value);
                 var outstanding = purchaseTotal - alreadyAllocated;
 
                 if (alloc.AllocatedAmount > outstanding)
@@ -760,14 +860,15 @@ public class PaymentService : IPaymentService
                 .OrderBy(o => o.OrderDate).ThenBy(o => o.Id)
                 .ToListAsync();
 
+            // Batch-load allocated totals once instead of one SumAsync per order in the loop below.
+            var allocatedByOrder = await GetAllocatedAmountsByOrderIdsAsync(orders.Select(o => o.Id));
+
             foreach (var order in orders)
             {
                 if (remaining <= 0) break;
 
                 var orderTotal = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
-                var alreadyAllocated = await _db.PaymentAllocations
-                    .Where(a => a.OrderId == order.Id && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
-                    .SumAsync(a => (decimal?)a.AllocatedAmount) ?? 0;
+                var alreadyAllocated = allocatedByOrder.GetValueOrDefault(order.Id);
                 var inFlight = inFlightAllocations?.Where(a => a.OrderId == order.Id).Sum(a => a.Amount) ?? 0;
                 var outstanding = orderTotal - alreadyAllocated - inFlight;
 
@@ -787,14 +888,15 @@ public class PaymentService : IPaymentService
                 .OrderBy(p => p.PurchaseDate).ThenBy(p => p.Id)
                 .ToListAsync();
 
+            // Batch-load allocated totals once instead of one SumAsync per purchase in the loop below.
+            var allocatedByPurchase = await GetAllocatedAmountsByPurchaseIdsAsync(purchases.Select(p => p.Id));
+
             foreach (var purchase in purchases)
             {
                 if (remaining <= 0) break;
 
                 var purchaseTotal = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
-                var alreadyAllocated = await _db.PaymentAllocations
-                    .Where(a => a.PurchaseId == purchase.Id && !a.Payment.IsReversed && a.Payment.OriginalPaymentId == null)
-                    .SumAsync(a => (decimal?)a.AllocatedAmount) ?? 0;
+                var alreadyAllocated = allocatedByPurchase.GetValueOrDefault(purchase.Id);
                 var inFlight = inFlightAllocations?.Where(a => a.PurchaseId == purchase.Id).Sum(a => a.Amount) ?? 0;
                 var outstanding = purchaseTotal - alreadyAllocated - inFlight;
 

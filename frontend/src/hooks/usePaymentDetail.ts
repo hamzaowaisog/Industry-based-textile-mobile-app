@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { usePaymentStore } from '@stores/paymentStore';
@@ -13,38 +14,30 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { paymentDetailQuery } from '../core/detailQueries';
 import type { MainDrawerParamList, PaymentStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const usePaymentDetail = (paymentId: number) => {
   const navigation =
     useNavigation<NativeStackNavigationProp<PaymentStackParamList & MainDrawerParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentPayment,
-    detailLoading,
-    submitting,
-    fetchPaymentDetail,
-    reversePayment,
-    deletePayment,
-    clearCurrentPayment,
-    prepareDetailLoad,
-  } = usePaymentStore();
+  const { submitting, reversePayment, deletePayment } = usePaymentStore();
+  const isFocused = useRefreshOnFocus(paymentDetailQuery(paymentId).queryKey);
+  const { data: currentPayment = null, isLoading: detailLoading } = useQuery({
+    ...paymentDetailQuery(paymentId),
+    subscribed: isFocused,
+  });
 
   const canUpdate = roleId === AppConstants.ROLES.ADMIN || roleId === AppConstants.ROLES.STAFF;
   const canDelete = roleId === AppConstants.ROLES.ADMIN;
   const canReverse = roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchPaymentDetail(paymentId);
-  }, [paymentId, fetchPaymentDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentPayment();
     navigation.goBack();
-  }, [navigation, clearCurrentPayment]);
+  }, [navigation]);
 
   const onClientPress = useCallback(
     (clientId: number) => {
@@ -77,7 +70,6 @@ export const usePaymentDetail = (paymentId: number) => {
             const result = await reversePayment(currentPayment.id);
             if (result.success) {
               showSuccess(i18n.t('payments.detail.reverseSuccess'), '');
-              void fetchPaymentDetail(paymentId);
             } else {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
@@ -85,7 +77,7 @@ export const usePaymentDetail = (paymentId: number) => {
         },
       ],
     );
-  }, [currentPayment, paymentId, reversePayment, fetchPaymentDetail]);
+  }, [currentPayment, paymentId, reversePayment]);
 
   const onDelete = useCallback(() => {
     if (!currentPayment) return;
@@ -125,7 +117,6 @@ export const usePaymentDetail = (paymentId: number) => {
     canUpdate,
     canDelete,
     canReverse,
-    load,
     onBack,
     onClientPress,
     onEdit,

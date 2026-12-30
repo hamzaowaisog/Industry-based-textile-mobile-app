@@ -22,6 +22,8 @@ import {
 } from '@utils/helpers/expenseMappers';
 import i18n from '@utils/i18n';
 
+import { AppConstants } from '@constants/appConstants';
+
 import type {
   AddExpenseFormValues,
   EditExpenseFormValues,
@@ -48,16 +50,28 @@ export const fetchExpensesPageAsync = async (
   }
 };
 
-export const fetchExpenseMonthSummaryAsync = async (): Promise<ExpenseMonthSummary | null> => {
+export const fetchExpenseMonthRowsAsync = async (expenseTypeId?: number): Promise<ExpenseRow[]> => {
   try {
     const { from, to } = getCurrentMonthRange();
-    const res = await expenseGetFiltered({ dateFrom: from, dateTo: to });
+    const res = await expenseGetFiltered({
+      dateFrom: from,
+      dateTo: to,
+      ...(expenseTypeId != null ? { expenseTypeId } : {}),
+    });
     const r = parseApiResponse<ExpenseDto[]>(res, '');
-    if (!r.success || !r.data) return null;
-    return buildExpenseMonthSummary(r.data.map(mapApiExpenseToRow));
+    if (!r.success || !r.data) return [];
+    return r.data.map(mapApiExpenseToRow);
   } catch {
-    return null;
+    return [];
   }
+};
+
+export const fetchExpenseMonthSummaryAsync = async (
+  expenseTypeId?: number,
+): Promise<ExpenseMonthSummary | null> => {
+  const rows = await fetchExpenseMonthRowsAsync(expenseTypeId);
+  if (rows.length === 0) return buildExpenseMonthSummary([]);
+  return buildExpenseMonthSummary(rows);
 };
 
 export const fetchExpenseCategoryBreakdownAsync = async (): Promise<ExpenseMonthSummary | null> => {
@@ -90,6 +104,10 @@ export const createExpenseAsync = async (
       expenseTypeId: values.expenseTypeId ?? undefined,
       amount: parseFloat(values.amount),
       transModeId: values.transModeId,
+      transCategoryId:
+        (values.expenseTypeId != null
+          ? AppConstants.EXPENSE_TYPE_TO_TRANS_CATEGORY[values.expenseTypeId]
+          : undefined) ?? AppConstants.TRANS_CATEGORY.GENERAL_EXPENSES,
       expenseDate: values.expenseDate.trim() || null,
       notes: values.notes.trim() || null,
     };

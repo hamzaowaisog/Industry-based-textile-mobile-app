@@ -4,6 +4,8 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import {
+  getDashboardGetMonthlyOverviewQueryKey,
+  getDashboardGetSummaryQueryKey,
   useDashboardGetMonthlyOverview,
   useDashboardGetSummary,
 } from '@api/generated/dashboard/dashboard';
@@ -15,6 +17,7 @@ import { mapApiMonthly, mapApiSummary } from '@utils/helpers/dashboardMappers';
 
 import type { AppCalendar } from '../types/common.types';
 import type { MainStackParamList } from '../types/navigation.types';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useDashboard = () => {
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
@@ -22,16 +25,20 @@ export const useDashboard = () => {
   const { unreadCount, hydrate: hydrateNotifications } = useNotificationStore();
   const [calendar, setCalendar] = useState<AppCalendar>('gregorian');
 
-  const summaryQuery = useDashboardGetSummary();
-  const monthlyQuery = useDashboardGetMonthlyOverview({ calendar });
+  const isFocused = useRefreshOnFocus(
+    getDashboardGetSummaryQueryKey(),
+    getDashboardGetMonthlyOverviewQueryKey(),
+  );
+  const summaryQuery = useDashboardGetSummary({ query: { subscribed: isFocused } });
+  const monthlyQuery = useDashboardGetMonthlyOverview(
+    { calendar },
+    { query: { subscribed: isFocused } },
+  );
 
   useFocusEffect(
     useCallback(() => {
-      summaryQuery.refetch();
-      monthlyQuery.refetch();
       void hydrateNotifications();
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []),
+    }, [hydrateNotifications]),
   );
 
   const apiSummary = (summaryQuery.data as any)?.data ?? summaryQuery.data;
@@ -45,7 +52,7 @@ export const useDashboard = () => {
   const onCalendarChange = useCallback((next: AppCalendar) => setCalendar(next), []);
 
   return {
-    isLoading: summaryQuery.isFetching || monthlyQuery.isFetching,
+    isLoading: summaryQuery.isLoading || monthlyQuery.isLoading,
     summary,
     monthlyOverview,
     calendar,

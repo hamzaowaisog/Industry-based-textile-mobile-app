@@ -48,7 +48,7 @@ public class DashboardService : IDashboardService
             {
                 Revenue = g.Sum(t => t.TransCategoryId == 1 ? t.Amount : 0m),
                 Purchases = g.Sum(t => t.TransCategoryId == 2 ? t.Amount : 0m),
-                Expenses = g.Sum(t => (t.TransCategoryId == 3 || t.TransCategoryId == 4) ? t.Amount : 0m)
+                Expenses = g.Sum(t => ExpenseLedger.CategoryIds.Contains(t.TransCategoryId ?? -1) ? t.Amount : 0m)
             })
             .FirstOrDefaultAsync();
 
@@ -158,7 +158,7 @@ public class DashboardService : IDashboardService
 
         // --- HIJRI OFFSET ----------------------------------------------------
 
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
         var todayHijri = HijriDateHelper.FormatForDisplay(HijriDateHelper.ToHijriString(DateOnly.FromDateTime(DateTime.UtcNow), hijriOffset));
 
         // ── Build response ──────────────────────────────────────────────────
@@ -238,7 +238,7 @@ public class DashboardService : IDashboardService
                     g.Key.Month,
                     TotalSales = g.Sum(t => t.TransCategoryId == 1 ? t.Amount : 0m),
                     TotalPurchases = g.Sum(t => t.TransCategoryId == 2 ? t.Amount : 0m),
-                    TotalExpenses = g.Sum(t => (t.TransCategoryId == 3 || t.TransCategoryId == 4) ? t.Amount : 0m)
+                    TotalExpenses = g.Sum(t => ExpenseLedger.CategoryIds.Contains(t.TransCategoryId ?? -1) ? t.Amount : 0m)
                 })
                 .OrderBy(x => x.Year).ThenBy(x => x.Month)
                 .ToListAsync();
@@ -294,7 +294,7 @@ public class DashboardService : IDashboardService
                     HijriMonth = g.Key,
                     TotalSales = g.Sum(t => t.TransCategoryId == 1 ? t.Amount : 0m),
                     TotalPurchases = g.Sum(t => t.TransCategoryId == 2 ? t.Amount : 0m),
-                    TotalExpenses = g.Sum(t => (t.TransCategoryId == 3 || t.TransCategoryId == 4) ? t.Amount : 0m)
+                    TotalExpenses = g.Sum(t => ExpenseLedger.CategoryIds.Contains(t.TransCategoryId ?? -1) ? t.Amount : 0m)
                 })
                 .OrderByDescending(x => x.HijriMonth)
                 .Take(months)

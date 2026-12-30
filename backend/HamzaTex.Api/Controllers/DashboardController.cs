@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using HamzaTex.Api.Helpers;
 using HamzaTex.Api.Models;
 using HamzaTex.Api.Services;
@@ -19,12 +18,6 @@ public class DashboardController : BaseController
     public DashboardController(IDashboardService dashboardService)
     {
         _dashboardService = dashboardService;
-    }
-
-    private bool IsAdmin()
-    {
-        var claim = User.FindFirst(ClaimTypes.Role);
-        return claim is not null && int.TryParse(claim.Value, out var id) && id == 1;
     }
 
     /// <summary>Role-scoped dashboard summary: financials, operations, alerts, recent orders.</summary>

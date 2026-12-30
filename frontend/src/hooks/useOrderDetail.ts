@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { useOrderStore } from '@stores/orderStore';
@@ -13,37 +14,29 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { orderDetailQuery } from '../core/detailQueries';
 import type { MainStackParamList, OrderStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useOrderDetail = (orderId: number) => {
   const navigation =
     useNavigation<NativeStackNavigationProp<OrderStackParamList & MainStackParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentOrder,
-    detailLoading,
-    submitting,
-    fetchOrderDetail,
-    updateOrder,
-    deleteOrder,
-    clearCurrentOrder,
-    prepareDetailLoad,
-  } = useOrderStore();
+  const { submitting, updateOrder, deleteOrder } = useOrderStore();
+  const isFocused = useRefreshOnFocus(orderDetailQuery(orderId).queryKey);
+  const { data: currentOrder = null, isLoading: detailLoading } = useQuery({
+    ...orderDetailQuery(orderId),
+    subscribed: isFocused,
+  });
 
   const canUpdate = roleId === AppConstants.ROLES.ADMIN || roleId === AppConstants.ROLES.STAFF;
   const canDelete = roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchOrderDetail(orderId);
-  }, [orderId, fetchOrderDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentOrder();
     navigation.goBack();
-  }, [navigation, clearCurrentOrder]);
+  }, [navigation]);
 
   const onClientPress = useCallback(
     (clientId: number) => {
@@ -66,16 +59,14 @@ export const useOrderDetail = (orderId: number) => {
               currentOrder.id,
               AppConstants.ORDER_STATUS.IN_PROGRESS,
             );
-            if (result.success) {
-              void fetchOrderDetail(orderId);
-            } else {
+            if (!result.success) {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
           },
         },
       ],
     );
-  }, [currentOrder, orderId, updateOrder, fetchOrderDetail]);
+  }, [currentOrder, orderId, updateOrder]);
 
   const onMarkDelivered = useCallback(() => {
     if (!currentOrder) return;
@@ -85,15 +76,13 @@ export const useOrderDetail = (orderId: number) => {
         text: i18n.t('orders.detail.markDelivered'),
         onPress: async () => {
           const result = await updateOrder(currentOrder.id, AppConstants.ORDER_STATUS.DELIVERED);
-          if (result.success) {
-            void fetchOrderDetail(orderId);
-          } else {
+          if (!result.success) {
             Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
           }
         },
       },
     ]);
-  }, [currentOrder, orderId, updateOrder, fetchOrderDetail]);
+  }, [currentOrder, orderId, updateOrder]);
 
   const onCancelOrder = useCallback(() => {
     if (!currentOrder) return;
@@ -104,15 +93,13 @@ export const useOrderDetail = (orderId: number) => {
         style: 'destructive',
         onPress: async () => {
           const result = await updateOrder(currentOrder.id, AppConstants.ORDER_STATUS.CANCELLED);
-          if (result.success) {
-            void fetchOrderDetail(orderId);
-          } else {
+          if (!result.success) {
             Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
           }
         },
       },
     ]);
-  }, [currentOrder, orderId, updateOrder, fetchOrderDetail]);
+  }, [currentOrder, orderId, updateOrder]);
 
   const onEditOrder = useCallback(
     (id: number) => {
@@ -173,7 +160,6 @@ export const useOrderDetail = (orderId: number) => {
     submitting,
     canUpdate,
     canDelete,
-    load,
     onBack,
     onClientPress,
     onMarkInProgress,

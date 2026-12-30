@@ -37,7 +37,7 @@ export const useContactPicker = (): UseContactPickerResult => {
     try {
       const list = await fetchAllContactsWithPhones();
       setContacts(list);
-      if (list.length === 0) {.
+      if (list.length === 0) {
         showError(
           i18n.t('clients.contactPicker.emptyTitle'),
           i18n.t('clients.contactPicker.emptySubtitle'),
@@ -53,7 +53,10 @@ export const useContactPicker = (): UseContactPickerResult => {
     }
   }, []);
 
-  const closePicker = useCallback(() => setPickerVisible(false), []);
+  const closePicker = useCallback(() => {
+    setPickerVisible(false);
+    setContacts([]);
+  }, []);
   const closePermissionModal = useCallback(() => setPermissionModalVisible(false), []);
 
   return {

@@ -9,7 +9,7 @@ namespace HamzaTex.Api.Services;
 /// <summary>Product catalogue management. Products are a shared catalogue — every authenticated user (Admin or Staff) can view and update any product so the business has a single source of truth and no duplicate/incorrect entries. Deletion is Admin only. The creating user is still recorded via ProductUser for ownership/audit.</summary>
 public interface IProductService
 {
-    /// <summary>Create a product, link it to the creating user, and record an initial stock movement for the opening quantity.</summary>
+    /// <summary>Create a product, link it to the creating user, and record an initial stock movement when opening quantity is greater than zero.</summary>
     Task<Response<ProductDto>> CreateWithUserIdAsync(CreateProductDto model, int userId);
     /// <summary>Get a product by ID. Shared catalogue — visible to all authenticated users.</summary>
     Task<Response<ProductDto>> GetByIdAsync(int id, int userId);
@@ -96,30 +96,33 @@ public class ProductService : IProductService
 
             await _dbContext.SaveChangesAsync();
 
-
-            var initialStockMovement = new StockMovement
+            // Opening stock movement only when there is an initial quantity.
+            if ((entity.Quantity ?? 0) > 0)
             {
-                ProductId = entity.Id,
-                MovementSourceId = 1,
-                MovementTypeId = 1,
-                Qty = entity.Quantity,
-                UnitCost = entity.DefaultCost,
-                UnitPrice = entity.DefaultPrice,
-                AverageCostAtMovement = entity.DefaultCost,
-                AveragePriceAtMovement = null,
-                MovementDate = DateOnly.FromDateTime(DateTime.UtcNow)
-            };
-            await _dbContext.StockMovements.AddAsync(initialStockMovement);
-            await _dbContext.SaveChangesAsync();
+                var initialStockMovement = new StockMovement
+                {
+                    ProductId = entity.Id,
+                    MovementSourceId = 1,
+                    MovementTypeId = 1,
+                    Qty = entity.Quantity,
+                    UnitCost = entity.DefaultCost,
+                    UnitPrice = entity.DefaultPrice,
+                    AverageCostAtMovement = entity.DefaultCost,
+                    AveragePriceAtMovement = null,
+                    MovementDate = DateOnly.FromDateTime(DateTime.UtcNow)
+                };
+                await _dbContext.StockMovements.AddAsync(initialStockMovement);
+                await _dbContext.SaveChangesAsync();
+            }
 
             await transaction.CommitAsync();
             await _dbContext.Entry(entity).Reference(p => p.Unit).LoadAsync();
             return Response<ProductDto>.SuccessResponse(ToDto(entity, committed: 0), "Product created successfully.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<ProductDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -234,6 +237,9 @@ public class ProductService : IProductService
             return Response.ErrorResponse("Not found", "Product not found.");
         }
 
+        // Stock movement history is preserved for audit purposes: the FK is SetNull, and every
+        // read path (ActiveStockMovementsQuery) filters out ProductId-null rows so they are
+        // never visible via the API — same pattern as OrderLines/PurchaseLines.
         _dbContext.Products.Remove(product);
         await _dbContext.SaveChangesAsync();
         return Response.SuccessResponse("Product deleted successfully.");
@@ -242,7 +248,9 @@ public class ProductService : IProductService
    public async Task<Response<PagedList<ProductDto>>> GetAllPaginatedAsync (int page, int pageSize, int userId)
    {
         var query = _dbContext.Products
-                    .Include(p => p.Unit);
+                    .AsNoTracking()
+                    .Include(p => p.Unit)
+                    .OrderBy(p => p.Name).ThenBy(p => p.Id);
 
         var paged = await PagedList<Product>.CreateAsync(query, page, pageSize);
 

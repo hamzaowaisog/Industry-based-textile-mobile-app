@@ -24,45 +24,68 @@ import type { DeviceStore } from '../types/notifications.types';
 
 const fcm = getMessaging();
 
+const needsOsNotificationPermission = () =>
+  Platform.OS === AppConstants.PLATFORM.OS.ANDROID &&
+  Platform.Version >= AppConstants.PLATFORM.ANDROID_API.POST_NOTIFICATIONS;
+
 export const useDeviceStore = create<DeviceStore>((set, get) => ({
   pushToken: null,
   notificationsEnabled: false,
   hasBeenPrompted: true,
+  promptHydrated: false,
 
   hydratePromptedFlag: async () => {
     try {
       const flag = await SecureStore.getItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED);
       const prompted = flag === 'true';
-      if (prompted) {
-        const token = await SecureStore.getItemAsync(AppConstants.SECURE_STORE.PUSH_TOKEN);
-        if (token) {
-          console.log('FCM TOKEN >>>', token);
-          set({ hasBeenPrompted: true, pushToken: token, notificationsEnabled: true });
-        } else {
-          set({ hasBeenPrompted: true, pushToken: null, notificationsEnabled: false });
-          await get().checkPermissionStatus();
-        }
-      } else {
-        set({ hasBeenPrompted: false, notificationsEnabled: false });
+      if (!prompted) {
+        set({ hasBeenPrompted: false, promptHydrated: true, notificationsEnabled: false });
+        return;
       }
+
+      const status = await hasPermission(fcm);
+      const authorized =
+        status === AuthorizationStatus.AUTHORIZED || status === AuthorizationStatus.PROVISIONAL;
+
+      if (!authorized) {
+        await SecureStore.deleteItemAsync(AppConstants.SECURE_STORE.PUSH_TOKEN);
+        set({
+          hasBeenPrompted: true,
+          promptHydrated: true,
+          pushToken: null,
+          notificationsEnabled: false,
+        });
+        return;
+      }
+
+      const token = await getToken(fcm);
+      await SecureStore.setItemAsync(AppConstants.SECURE_STORE.PUSH_TOKEN, token);
+      await deviceRegister({
+        pushToken: token,
+        deviceType: Platform.OS,
+        appVersion: Constants.expoConfig?.version ?? '1.0.0',
+      });
+      set({
+        hasBeenPrompted: true,
+        promptHydrated: true,
+        pushToken: token,
+        notificationsEnabled: true,
+      });
     } catch (e) {
       console.log('hydratePromptedFlag ERROR >>>', e);
-      set({ hasBeenPrompted: false, notificationsEnabled: false });
+      set({ hasBeenPrompted: false, promptHydrated: true, notificationsEnabled: false });
     }
   },
 
   registerForPush: async () => {
     try {
-      if (
-        Platform.OS === AppConstants.PLATFORM.OS.ANDROID &&
-        Platform.Version >= AppConstants.PLATFORM.ANDROID_API.POST_NOTIFICATIONS
-      ) {
+      if (needsOsNotificationPermission()) {
         const result = await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
         );
         if (result !== PermissionsAndroid.RESULTS.GRANTED) {
           await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
-          set({ notificationsEnabled: false, hasBeenPrompted: true });
+          set({ notificationsEnabled: false, hasBeenPrompted: true, promptHydrated: true });
           return;
         }
       }
@@ -71,10 +94,9 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
       const authorized =
         status === AuthorizationStatus.AUTHORIZED || status === AuthorizationStatus.PROVISIONAL;
 
-      await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
-
       if (!authorized) {
-        set({ notificationsEnabled: false, hasBeenPrompted: true });
+        await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
+        set({ notificationsEnabled: false, hasBeenPrompted: true, promptHydrated: true });
         return;
       }
 
@@ -98,17 +120,22 @@ export const useDeviceStore = create<DeviceStore>((set, get) => ({
         });
       });
 
-      set({ pushToken: token, notificationsEnabled: true, hasBeenPrompted: true });
+      await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
+      set({
+        pushToken: token,
+        notificationsEnabled: true,
+        hasBeenPrompted: true,
+        promptHydrated: true,
+      });
     } catch (e) {
       console.log('registerForPush ERROR >>>', e);
-      set({ notificationsEnabled: false, hasBeenPrompted: true });
-      await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
+      set({ notificationsEnabled: false, hasBeenPrompted: false, promptHydrated: true });
     }
   },
 
   declineNotifications: async () => {
     await SecureStore.setItemAsync(AppConstants.SECURE_STORE.NOTIFICATIONS_PROMPTED, 'true');
-    set({ notificationsEnabled: false, hasBeenPrompted: true });
+    set({ notificationsEnabled: false, hasBeenPrompted: true, promptHydrated: true });
   },
 
   checkPermissionStatus: async () => {

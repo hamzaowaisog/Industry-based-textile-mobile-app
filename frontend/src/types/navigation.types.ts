@@ -50,12 +50,14 @@ export type PurchaseStackParamList = {
 export type PaymentStackParamList = {
   PaymentList: { clientId?: number } | undefined;
   PaymentDetail: { paymentId: number };
-  RecordPayment: {
-    clientId?: number;
-    clientName?: string;
-    orderId?: number;
-    purchaseId?: number;
-  };
+  RecordPayment:
+    | {
+        clientId?: number;
+        clientName?: string;
+        orderId?: number;
+        purchaseId?: number;
+      }
+    | undefined;
   EditPayment: { paymentId: number };
 };
 

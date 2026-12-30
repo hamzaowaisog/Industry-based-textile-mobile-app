@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -12,9 +12,11 @@ import type { ReportStackParamList } from '../types/navigation.types';
 import type { ClientDetailTab } from '../types/reports.types';
 import { mapClientDetailListToSelectItems } from '../utils/helpers/reportMappers';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useClientDetailReport = (initialClientId?: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<ReportStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.reports.all);
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
   const [clientId, setClientId] = useState<number | undefined>(initialClientId);
@@ -24,25 +26,19 @@ export const useClientDetailReport = (initialClientId?: number) => {
   const { data: clientList } = useQuery({
     queryKey: queryKeys.reports.clientDetails(),
     queryFn: fetchClientDetailsAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
 
   const {
     data: detail,
-    isFetching,
+    isLoading,
     refetch,
   } = useQuery({
     queryKey: queryKeys.reports.clientDetail(clientId ?? 0),
     queryFn: () => fetchClientDetailByIdAsync(clientId as number),
     enabled: !!clientId,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      if (clientId) void refetch();
-    }, [clientId, refetch]),
-  );
 
   const clientItems = useMemo(
     () => mapClientDetailListToSelectItems(clientList ?? []),
@@ -69,7 +65,7 @@ export const useClientDetailReport = (initialClientId?: number) => {
 
   return {
     detail: detail ?? null,
-    loading: isFetching,
+    loading: isLoading,
     clientItems,
     pickerVisible,
     tab,

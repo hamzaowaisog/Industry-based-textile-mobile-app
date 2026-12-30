@@ -18,10 +18,8 @@ public interface IOrderService
     Task<Response<OrderDto>> GetByIdAsync(int id, int userId, bool isAdmin);
     /// <summary>Get all orders (unpaginated). Admin sees all; non-admins see only their own. Used for PDF export.</summary>
     Task<Response<List<OrderDto>>> GetAllAsync(int userId, bool isAdmin);
-    /// <summary>Get paginated orders. Admin sees all; non-admins see only their own orders.</summary>
-    Task<Response<PagedList<OrderDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin);
-    /// <summary>Filter orders by clientId, statusId, date range, and/or a free-text search matching BillNo or client name.</summary>
-    Task<Response<List<OrderDto>>> GetFilteredAsync(int? clientId, int? statusId, DateOnly? dateFrom, DateOnly? dateTo, string? search, int userId, bool isAdmin);
+    /// <summary>Get paginated orders, optionally filtered by status and a search on BillNo or client name (applied before paging). Admin sees all; non-admins see only their own orders.</summary>
+    Task<Response<PagedList<OrderDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? statusId = null, string? search = null);
     /// <summary>Update order header and handle status transitions (Delivered → stock+ledger, Cancelled → reversal).</summary>
     Task<Response<OrderDto>> UpdateByIdAsync(int id, UpdateOrderDto model, int userId, bool isAdmin);
     /// <summary>Replace all lines on a Pending or InProgress order. Syncs the linked Draft invoice. Blocked for Delivered/Cancelled orders.</summary>
@@ -84,7 +82,7 @@ public class OrderService : IOrderService
         if (stockError is not null)
             return Response<OrderDto>.ErrorResponse("Insufficient stock", stockError);
 
-        var hijriOffset = (await _dbContext.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _dbContext.GetHijriOffsetAsync();
         var orderDateHijri = string.IsNullOrWhiteSpace(model.OrderDateHijri)
             ? HijriDateHelper.ToHijriString(model.OrderDate, hijriOffset)
             : model.OrderDateHijri;
@@ -128,20 +126,20 @@ public class OrderService : IOrderService
 
             // Reload with navigation properties
             var saved = await LoadOrderWithIncludes(order.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "order_created",
                 Title = "New Order",
                 Body = $"Order #{order.Id} created for {client.Name ?? "Client"}",
                 EntityId = order.Id
-            }); } catch { }
+            });
             return Response<OrderDto>.SuccessResponse(ToDto(saved!), "Order created successfully.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<OrderDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -159,54 +157,56 @@ public class OrderService : IOrderService
 
     public async Task<Response<List<OrderDto>>> GetAllAsync(int userId, bool isAdmin)
     {
-        var query = OrderQueryWithIncludes().AsNoTracking();
-        if (!isAdmin)
-            query = query.Where(o => o.UserId == userId);
-
-        var orders = await query.OrderByDescending(o => o.OrderDate).ToListAsync();
-
-        return Response<List<OrderDto>>.SuccessResponse(orders.Select(o => ToDto(o)).ToList(), "Orders fetched successfully.");
+        var orders = await ListQuery(userId, isAdmin).ToListAsync();
+        orders.ForEach(d => WithDerivedFields(d));
+        return Response<List<OrderDto>>.SuccessResponse(orders, "Orders fetched successfully.");
     }
 
-    public async Task<Response<PagedList<OrderDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin)
+    public async Task<Response<PagedList<OrderDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? statusId = null, string? search = null)
     {
-        var query = OrderQueryWithIncludes().AsNoTracking();
-        if (!isAdmin)
-            query = query.Where(o => o.UserId == userId);
-
-        query = query.OrderByDescending(o => o.OrderDate);
-        var paged = await PagedList<Order>.CreateAsync(query, page, pageSize);
-        var pagedList = new PagedList<OrderDto>(paged.Items.Select(o => ToDto(o)).ToList(), paged.Page, paged.PageSize, paged.TotalCount);
-        return Response<PagedList<OrderDto>>.SuccessResponse(pagedList, "Orders fetched successfully.");
+        var paged = await PagedList<OrderDto>.CreateAsync(ListQuery(userId, isAdmin, statusId, search), page, pageSize);
+        paged.Items.ForEach(d => WithDerivedFields(d));
+        return Response<PagedList<OrderDto>>.SuccessResponse(paged, "Orders fetched successfully.");
     }
 
-    public async Task<Response<List<OrderDto>>> GetFilteredAsync(
-        int? clientId, int? statusId, DateOnly? dateFrom, DateOnly? dateTo, string? search, int userId, bool isAdmin)
+    /// <summary>
+    /// List rows with Total / AmountReceived summed in SQL — one query, no line/allocation graph loaded.
+    /// OrderLines stays empty; callers that need lines fetch the order by id.
+    /// </summary>
+    private IQueryable<OrderDto> ListQuery(int userId, bool isAdmin, int? statusId = null, string? search = null)
     {
-        var query = OrderQueryWithIncludes().AsNoTracking();
-
+        var query = _dbContext.Orders.AsNoTracking();
         if (!isAdmin)
             query = query.Where(o => o.UserId == userId);
-
-        if (clientId.HasValue)
-            query = query.Where(o => o.ClientId == clientId.Value);
-
         if (statusId.HasValue)
             query = query.Where(o => o.StatusId == statusId.Value);
-
-        if (dateFrom.HasValue)
-            query = query.Where(o => o.OrderDate >= dateFrom.Value);
-
-        if (dateTo.HasValue)
-            query = query.Where(o => o.OrderDate <= dateTo.Value);
-
         if (!string.IsNullOrWhiteSpace(search))
-            query = query.Where(o =>
-                (o.BillNo != null && o.BillNo.Contains(search)) ||
-                (o.Client != null && o.Client.Name.Contains(search)));
+        {
+            var term = search.Trim();
+            query = query.Where(o => (o.BillNo != null && o.BillNo.Contains(term)) || o.Client!.Name.Contains(term));
+        }
 
-        var orders = await query.OrderByDescending(o => o.OrderDate).ToListAsync();
-        return Response<List<OrderDto>>.SuccessResponse(orders.Select(o => ToDto(o)).ToList(), "Filtered orders fetched successfully.");
+        return query
+            .OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Id)
+            .Select(o => new OrderDto
+            {
+                Id = o.Id,
+                ClientId = o.ClientId ?? 0,
+                ClientName = o.Client!.Name,
+                StatusId = o.StatusId ?? 0,
+                StatusName = o.Status!.Name,
+                PaymentTypeId = o.PaymentTypeId ?? 0,
+                PaymentTypeName = o.PaymentType!.Name,
+                OrderDate = o.OrderDate,
+                OrderDateHijri = o.OrderDateHijri,
+                Notes = o.Notes,
+                BillNo = o.BillNo,
+                CreatedAt = o.CreatedAt,
+                Total = o.OrderLines.Sum(l => l.Qty * l.UnitPrice),
+                AmountReceived = o.PaymentAllocations
+                    .Where(a => !a.Payment.IsReversed)
+                    .Sum(a => a.AllocatedAmount),
+            });
     }
 
     public async Task<Response<OrderDto>> UpdateByIdAsync(int id, UpdateOrderDto model, int userId, bool isAdmin)
@@ -276,14 +276,14 @@ public class OrderService : IOrderService
         if (oldStatusId != model.StatusId)
         {
             var statusName = updated?.Status?.Name ?? model.StatusId.ToString();
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "order_status_updated",
                 Title = "Order Status Updated",
                 Body = $"Order #{id} status changed to {statusName}",
                 EntityId = id
-            }); } catch { }
+            });
         }
         return Response<OrderDto>.SuccessResponse(ToDto(updated!), "Order updated successfully.");
     }
@@ -321,6 +321,7 @@ public class OrderService : IOrderService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         try
         {
+            order.Version++; // line edits don't touch the order row, so bump it: rejects this edit if it was just delivered, and vice versa
             _dbContext.OrderLines.RemoveRange(order.OrderLines);
             order.OrderLines.Clear();
 
@@ -369,10 +370,10 @@ public class OrderService : IOrderService
             var reloaded = await LoadOrderWithIncludes(id);
             return Response<OrderDto>.SuccessResponse(ToDto(reloaded!), "Order lines updated successfully.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<OrderDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -402,6 +403,8 @@ public class OrderService : IOrderService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         try
         {
+            await _dbContext.LockClientsAsync(order.ClientId);
+
             // Update header
             order.StatusId = StatusDelivered;
             if (model.PaymentTypeId.HasValue) order.PaymentTypeId = model.PaymentTypeId.Value;
@@ -412,7 +415,7 @@ public class OrderService : IOrderService
             await _dbContext.SaveChangesAsync();
 
             // Stock out per line via IStockMovementsService
-            foreach (var line in order.OrderLines)
+            foreach (var line in order.OrderLines.OrderBy(l => l.ProductId)) // fixed lock order prevents deadlocks
             {
                 if (line.ProductId is null) continue;
 
@@ -462,20 +465,20 @@ public class OrderService : IOrderService
             await _paymentService.ApplyUnallocatedCreditAsync(order.ClientId ?? 0, order.Id, null);
 
             var reloaded = await LoadOrderWithIncludes(order.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "order_delivered",
                 Title = "Order Delivered",
                 Body = $"Order #{order.Id} marked as delivered",
                 EntityId = order.Id
-            }); } catch { }
+            });
             return Response<OrderDto>.SuccessResponse(ToDto(reloaded!), "Order delivered. Stock and ledger updated.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<OrderDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -486,6 +489,8 @@ public class OrderService : IOrderService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         try
         {
+            await _dbContext.LockClientsAsync(order.ClientId);
+
             order.StatusId = StatusCancelled;
             await _dbContext.SaveChangesAsync();
 
@@ -506,7 +511,7 @@ public class OrderService : IOrderService
                 }
 
                 // Reverse stock: Manual In per line
-                foreach (var line in order.OrderLines)
+                foreach (var line in order.OrderLines.OrderBy(l => l.ProductId)) // fixed lock order prevents deadlocks
                 {
                     if (line.ProductId is null) continue;
 
@@ -534,7 +539,7 @@ public class OrderService : IOrderService
                 var orderTotal = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
                 var transMode = MapPaymentTypeToTransMode(order.PaymentTypeId ?? 1);
                 var reversalDate = DateOnly.FromDateTime(DateTime.UtcNow);
-                var reversalHijriOffset = (await _dbContext.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+                var reversalHijriOffset = await _dbContext.GetHijriOffsetAsync();
 
                 var reversalTxn = new Transaction
                 {
@@ -567,23 +572,23 @@ public class OrderService : IOrderService
             await _invoiceService.CancelByOrderOrPurchaseAsync(order.Id, null);
 
             var reloaded = await LoadOrderWithIncludes(order.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "order_cancelled",
                 Title = "Order Cancelled",
                 Body = $"Order #{order.Id} has been cancelled",
                 EntityId = order.Id
-            }); } catch { }
+            });
             var message = previousStatusId == StatusDelivered
                 ? "Order cancelled. Stock and ledger reversed."
                 : "Order cancelled.";
             return Response<OrderDto>.SuccessResponse(ToDto(reloaded!), message);
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<OrderDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -650,15 +655,18 @@ public class OrderService : IOrderService
     private async Task<Order?> LoadOrderWithIncludes(int orderId) =>
         await OrderQueryWithIncludes().FirstOrDefaultAsync(o => o.Id == orderId);
 
-    private static OrderDto ToDto(Order order)
+    /// <summary>Fills Receivable, PaymentStatus and the Hijri display string from Total / AmountReceived.</summary>
+    private static OrderDto WithDerivedFields(OrderDto dto)
     {
-        var total = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
-        var amountPaid = order.PaymentAllocations
-            .Where(a => a.Payment != null && !a.Payment.IsReversed)
-            .Sum(a => a.AllocatedAmount);
-        var outstanding = total - amountPaid;
-        var paymentStatus = outstanding <= 0 ? "FullyPaid" : amountPaid > 0 ? "PartiallyPaid" : "Unpaid";
-        return new()
+        var outstanding = dto.Total - dto.AmountReceived;
+        dto.Receivable = outstanding < 0 ? 0 : outstanding;
+        dto.PaymentStatus = outstanding <= 0 ? "FullyPaid" : dto.AmountReceived > 0 ? "PartiallyPaid" : "Unpaid";
+        dto.OrderDateHijriDisplay = HijriDateHelper.FormatForDisplay(dto.OrderDateHijri);
+        return dto;
+    }
+
+    private static OrderDto ToDto(Order order) =>
+        WithDerivedFields(new()
         {
             Id = order.Id,
             ClientId = order.ClientId ?? 0,
@@ -669,14 +677,13 @@ public class OrderService : IOrderService
             PaymentTypeName = order.PaymentType?.Name,
             OrderDate = order.OrderDate,
             OrderDateHijri = order.OrderDateHijri,
-            OrderDateHijriDisplay = HijriDateHelper.FormatForDisplay(order.OrderDateHijri),
             Notes = order.Notes,
             BillNo = order.BillNo,
             CreatedAt = order.CreatedAt,
-            Total = total,
-            AmountReceived = amountPaid,
-            Receivable = outstanding < 0 ? 0 : outstanding,
-            PaymentStatus = paymentStatus,
+            Total = order.OrderLines.Sum(l => l.Qty * l.UnitPrice),
+            AmountReceived = order.PaymentAllocations
+                .Where(a => a.Payment != null && !a.Payment.IsReversed)
+                .Sum(a => a.AllocatedAmount),
             OrderLines = order.OrderLines.Select(l => new OrderLineDto
             {
                 Id = l.Id,
@@ -686,8 +693,7 @@ public class OrderService : IOrderService
                 Qty = l.Qty,
                 UnitPrice = l.UnitPrice
             }).ToList()
-        };
-    }
+        });
 
     /// <summary>
     /// Status-only updates omit BillNo (null) and must not wipe the stored value.

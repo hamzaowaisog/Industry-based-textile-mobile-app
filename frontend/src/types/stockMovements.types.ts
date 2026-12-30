@@ -64,12 +64,9 @@ export type EditStockMoveFormValues = {
 };
 
 export type StockMovementStore = {
-  currentMovement: StockMoveDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchMovementDetail: (movementId: number) => Promise<void>;
   createMovement: (
     values: AddStockMoveFormValues,
   ) => Promise<{ success: boolean; error?: string; movementId?: number }>;
@@ -78,8 +75,6 @@ export type StockMovementStore = {
     values: EditStockMoveFormValues,
   ) => Promise<{ success: boolean; error?: string }>;
   deleteMovement: (movementId: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentMovement: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type StockMoveListFilter = 'all' | 'in' | 'out' | 'adj';

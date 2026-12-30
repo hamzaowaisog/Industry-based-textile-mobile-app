@@ -3,7 +3,7 @@ import { Animated, Text, TouchableOpacity, View } from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { AppBannerProps } from '@types/common.types';
+import type { AppBannerProps } from '../../../types/common.types';
 
 import { styles } from './styles';
 

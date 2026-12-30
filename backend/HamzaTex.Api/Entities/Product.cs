@@ -48,6 +48,9 @@ public partial class Product
 
     public DateOnly? CreatedAt { get; set; }
 
+    /// <summary>Concurrency token, bumped on every save. A save based on an older version is rejected.</summary>
+    public int Version { get; set; }
+
     public virtual ICollection<OrderLine> OrderLines { get; set; } = new List<OrderLine>();
 
     public virtual ICollection<PurchaseLine> PurchaseLines { get; set; } = new List<PurchaseLine>();

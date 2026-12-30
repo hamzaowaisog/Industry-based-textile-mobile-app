@@ -640,7 +640,7 @@
     "/api/Client/Filtered": {
       "get": {
         "tags": ["Client"],
-        "summary": "Get paginated clients. Staff see their own; Admin sees all clients across all users.",
+        "summary": "Get paginated clients. Optional clientTypeId and search (name or phone) filter before paging. Staff see their own; Admin sees all clients across all users.",
         "operationId": "client_getAllClientsFiltered",
         "parameters": [
           {
@@ -659,6 +659,21 @@
               "type": "integer",
               "format": "int32",
               "default": 5
+            }
+          },
+          {
+            "name": "clientTypeId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2788,7 +2803,7 @@
       },
       "get": {
         "tags": ["Order"],
-        "summary": "Get all orders, paginated. Staff see only their own; Admin sees all.",
+        "summary": "Get all orders, paginated. Optional statusId and search (BillNo or client name) filter before paging. Staff see only their own; Admin sees all.",
         "operationId": "order_getAllOrdersPaginated",
         "parameters": [
           {
@@ -2807,6 +2822,21 @@
               "type": "integer",
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "statusId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2962,66 +2992,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Response"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/Order/filtered": {
-      "get": {
-        "tags": ["Order"],
-        "summary": "Filter orders by clientId, statusId, date range, and/or a free-text search matching BillNo or client name.",
-        "operationId": "order_getFilteredOrders",
-        "parameters": [
-          {
-            "name": "clientId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "statusId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "dateTo",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrderDtoListResponse"
                 }
               }
             }
@@ -3208,7 +3178,7 @@
       },
       "get": {
         "tags": ["Payment"],
-        "summary": "Get all payments paginated. Staff see only their own; Admin sees all.",
+        "summary": "Get all payments paginated. Optional directionId and search (party name or allocated BillNo) filter before paging. Staff see only their own; Admin sees all.",
         "operationId": "payment_getAll",
         "parameters": [
           {
@@ -3235,6 +3205,21 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "directionId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3439,75 +3424,6 @@
             "schema": {
               "type": "integer",
               "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaymentDtoListResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/Payment/filtered": {
-      "get": {
-        "tags": ["Payment"],
-        "summary": "Filter payments by clientId, directionId, modeId, date range, and reversed flag.",
-        "operationId": "payment_getFiltered",
-        "parameters": [
-          {
-            "name": "clientId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "directionId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "modeId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "dateTo",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "includeReversed",
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "default": false
             }
           }
         ],
@@ -4113,7 +4029,7 @@
       },
       "get": {
         "tags": ["Purchase"],
-        "summary": "Get all purchases, paginated. Staff see only their own; Admin sees all.",
+        "summary": "Get all purchases, paginated. Optional statusId and search (BillNo or supplier name) filter before paging. Staff see only their own; Admin sees all.",
         "operationId": "purchase_getAllPurchasesPaginated",
         "parameters": [
           {
@@ -4132,6 +4048,21 @@
               "type": "integer",
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "statusId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4287,66 +4218,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Response"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/Purchase/filtered": {
-      "get": {
-        "tags": ["Purchase"],
-        "summary": "Filter purchases by supplierId, statusId, date range, and/or a free-text search matching BillNo or supplier name.",
-        "operationId": "purchase_getFilteredPurchases",
-        "parameters": [
-          {
-            "name": "supplierId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "statusId",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          },
-          {
-            "name": "dateFrom",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "dateTo",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PurchaseDtoListResponse"
                 }
               }
             }
@@ -7305,7 +7176,7 @@
           },
           "transCategoryId": {
             "type": "integer",
-            "description": "Optional. Auto-derived from ExpenseTypeId for seeded types (Office→3, Home→4). Required for custom expense types with no built-in mapping.",
+            "description": "Optional. Auto-derived from ExpenseTypeId for seeded types (1→3 … 8→15). Custom types match TransCategory by name or default to General Expenses (10).",
             "format": "int32",
             "nullable": true,
             "example": 1
@@ -8881,34 +8752,6 @@
         },
         "additionalProperties": false
       },
-      "OrderDtoListResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string",
-            "nullable": true,
-            "example": "Operation completed successfully"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrderDto"
-            },
-            "nullable": true
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "OrderDtoPagedList": {
         "type": "object",
         "properties": {
@@ -10049,34 +9892,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PurchaseLineDto"
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "PurchaseDtoListResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string",
-            "nullable": true,
-            "example": "Operation completed successfully"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PurchaseDto"
-            },
-            "nullable": true
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "string"
             },
             "nullable": true
           }

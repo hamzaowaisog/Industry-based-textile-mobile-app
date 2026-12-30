@@ -31,7 +31,7 @@ dotnet ef migrations remove                       # undo last migration (before 
 dotnet ef database update                         # apply migrations manually
 ```
 
-> **No test project exists** — `dotnet test` will fail. Testing is done via Swagger UI or curl against the running API.
+**Tests:** `backend/HamzaTex.Api.Tests` (xUnit + Testcontainers MySQL; Docker must be running). Run `dotnet test backend/HamzaTex.Api.Tests`. Each run starts a throwaway MySQL 8 container, migrates and seeds it like startup, and tests call services through DI (notifications replaced by a no-op).
 
 Swagger UI: `http://localhost:5000/swagger`. OpenAPI JSON spec: `http://localhost:5000/swagger/v1/swagger.json`. Download spec for Orval: `GET /api/App/spec`. Auto-migrates and seeds on startup.
 
@@ -131,8 +131,8 @@ All lookup tables are seeded on startup — **do not re-seed manually**:
 | `PaymentDirection` | Received (1), Paid (2), Adjustment (3) |
 | `TransType` | Debit (1), Credit (2) |
 | `TransMode` | Cash (1), Bank (2), Credit (3) |
-| `TransCategory` | Sales (1), Purchases (2), Office Expenses (3), Home Expenses (4), Cash In (5), Cash Out (6), Bank In (7), Bank Out (8) |
-| `ExpenseType` | Office Expenses (1), Home Expenses (2) |
+| `TransCategory` | Sales (1), Purchases (2), Office Expenses (3), Home Expenses (4), Cash In (5), Cash Out (6), Bank In (7), Bank Out (8), Opening Balance (9), General Expenses (10), Entertainment Expenses (11), Cartidge Expenses (12), Folding Expenses (13), Bill Expenses (14), Other Expenses (15) |
+| `ExpenseType` | Office (1), Home (2), General (3), Entertainment (4), Cartidge (5), Folding (6), Bill (7), Other (8) — ledger map via `ExpenseLedger.TypeToCategory` (1→3 … 8→15) |
 | `MovementType` | In (1), Out (2), Adjustment (3) |
 | `MovementSource` | Purchase (1), Sale (2), Manual (3) |
 | `InvoiceStatus` | Draft (1), Issued (2), Paid (3), Cancelled (4) |
@@ -191,7 +191,7 @@ All entities live in `Entities/` and are mapped in `ApplicationDbContext` — re
 - **Supplier is a Client:** `Purchase.SupplierId` references `Client.Id` where `ClientTypeId = 2`
 - **UserId scoping:** Products and Clients are scoped to their owner `UserId`; admins see all, staff see their own. Stock movements are scoped through `Product.ProductUsers`.
 - **Ledger posting convention (critical — affects all 3 views):**
-  - `v_monthly_profit_loss` uses `trans_category_id` (id-based): `1=Sales`, `2=Purchases`, `3/4=Expenses`. Amount is always positive.
+  - `v_monthly_profit_loss` uses `trans_category_id` (id-based): `1=Sales`, `2=Purchases`, `3/4/10–15=Expenses` (`ExpenseLedger.CategoryIds`). Amount is always positive.
   - `v_client_balance` sums raw `amount` per `client_id` — sign is in the amount value itself.
   - `v_monthly_credit_debit` uses `trans_type_id`: Credit=money in, Debit=money out.
   - **Order Delivered:** `TransCategoryId=1`, `TransTypeId=2 (Credit)`, `Amount=+total`, `OrderId` set
@@ -201,7 +201,7 @@ All entities live in `Entities/` and are mapped in `ApplicationDbContext` — re
   - **Payment Received (customer pays):** `TransCategoryId=5 (Cash In)`, `TransTypeId=2 (Credit)`, `Amount=+amount`, `ClientId=PartyClientId`. `OrderId`/`PurchaseId` set only when payment has exactly one allocation; null when split across multiple.
   - **Payment Paid (supplier payment):** `TransCategoryId=6 (Cash Out)`, `TransTypeId=1 (Debit)`, `Amount=+amount`, `ClientId=PartyClientId`. Same `OrderId`/`PurchaseId` rule.
   - **Payment Reversed:** reversing Transaction posted with opposite TransType, same `ClientId`/`OrderId`/`PurchaseId` rules; original payment `IsReversed=true`
-  - **Expense created:** `TransCategoryId=3 (Office) or 4 (Home)`, `TransTypeId=1 (Debit)`, `Amount=+amount`, `ClientId=null`. TransCategoryId auto-derived from ExpenseTypeId (seeded map: 1→3, 2→4) or supplied explicitly for custom types.
+  - **Expense created:** `TransCategoryId` from `ExpenseLedger.TypeToCategory` (seeded: 1→3, 2→4, 3→10 … 8→15), `TransTypeId=1 (Debit)`, `Amount=+amount`, `ClientId=null`. Custom types match TransCategory by name or default to General Expenses (10). P&L / dashboard / reports count all expense category ids `3,4,10–15` via `ExpenseLedger.CategoryIds`.
   - **Expense deleted:** Expense removed first (drops FK), then linked Transaction deleted. Never delete Transaction first — cascade would double-delete the Expense.
 - **v_client_balance redesign:** View now joins `transactions` (order/purchase totals) against `payments` table directly (excluding `is_reversed=1`). Customers: `order_total - received_payments`. Suppliers: `purchase_total - paid_payments`.
 - **PaymentAllocation:** join table linking Payment → Order/Purchase with `AllocatedAmount`. FIFO auto-allocation sorts **Delivered** orders/purchases by date ASC and fills greedily when `Allocations` list is empty on create. Empty/null allocation items in the request are stripped before the FIFO check — sending `[{}]` is treated the same as `[]`.

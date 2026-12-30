@@ -5,7 +5,7 @@ public class ExpenseCreateViewModel
     public int ExpenseTypeId { get; set; }
     public decimal Amount { get; set; }
     public int TransModeId { get; set; }
-    /// <summary>Optional. Auto-derived from ExpenseTypeId for seeded types (Office→3, Home→4). Required for custom expense types with no built-in mapping.</summary>
+    /// <summary>Optional. Auto-derived from ExpenseTypeId for seeded types (1→3 … 8→15). Custom types match TransCategory by name or default to General Expenses (10).</summary>
     public int? TransCategoryId { get; set; }
     /// <summary>Omit or set null to use today's UTC date.</summary>
     public DateOnly? ExpenseDate { get; set; }

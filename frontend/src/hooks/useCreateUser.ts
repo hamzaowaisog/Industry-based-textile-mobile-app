@@ -4,7 +4,6 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQueryClient } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 import { useTranslation } from 'react-i18next';
 
@@ -12,7 +11,6 @@ import { showError, showSuccess } from '@utils/toast';
 import { createUserValidationSchema } from '@utils/validation/userValidation';
 
 import { AppConstants } from '@constants/appConstants';
-import { queryKeys } from '@constants/queryKeys';
 
 import { createUserAsync } from '../core/users';
 import type { UserStackParamList } from '../types/navigation.types';
@@ -31,7 +29,6 @@ const DEFAULT_VALUES: CreateUserFormValues = {
 export const useCreateUser = () => {
   const { t } = useTranslation();
   const navigation = useNavigation<NativeStackNavigationProp<UserStackParamList>>();
-  const queryClient = useQueryClient();
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -51,13 +48,12 @@ export const useCreateUser = () => {
 
       if (result.success) {
         showSuccess(t('users.createSuccessTitle'), t('users.createSuccessSubtitle'));
-        void queryClient.invalidateQueries({ queryKey: queryKeys.users.list() });
         navigation.goBack();
       } else {
         showError(t('users.createErrorTitle'), result.error ?? t('common.errorGeneric'));
       }
     },
-    [navigation, queryClient, t],
+    [navigation, t],
   );
 
   const formik = useFormik<CreateUserFormValues>({

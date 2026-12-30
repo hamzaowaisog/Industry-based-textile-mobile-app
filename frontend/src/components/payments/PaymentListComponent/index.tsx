@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { FlatList, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -25,7 +26,7 @@ const EmptyState = ({
   t,
 }: {
   onRecordPayment: () => void;
-  t: (k: string, o?: object) => string;
+  t: TFunction;
 }) => (
   <View style={styles.emptyWrap}>
     <View style={styles.emptyIconBubble}>

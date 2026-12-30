@@ -118,7 +118,38 @@ export const AppConstants = {
     CASH_OUT: 6,
     BANK_IN: 7,
     BANK_OUT: 8,
+    OPENING_BALANCE: 9,
+    GENERAL_EXPENSES: 10,
+    ENTERTAINMENT_EXPENSES: 11,
+    CARTIDGE_EXPENSES: 12,
+    FOLDING_EXPENSES: 13,
+    BILL_EXPENSES: 14,
+    OTHER_EXPENSES: 15,
   },
+
+  // Seeded expense type IDs (matches ExpenseType seed)
+  EXPENSE_TYPE: {
+    OFFICE: 1,
+    HOME: 2,
+    GENERAL: 3,
+    ENTERTAINMENT: 4,
+    CARTIDGE: 5,
+    FOLDING: 6,
+    BILL: 7,
+    OTHER: 8,
+  },
+
+  // ExpenseTypeId → TransCategoryId (seeded ledger mapping)
+  EXPENSE_TYPE_TO_TRANS_CATEGORY: {
+    1: 3, // Office
+    2: 4, // Home
+    3: 10, // General
+    4: 11, // Entertainment
+    5: 12, // Cartidge
+    6: 13, // Folding
+    7: 14, // Bill
+    8: 15, // Other
+  } as Record<number, number>,
 
   // Order status IDs (matches backend seeded OrderStatus table)
   ORDER_STATUS: {
@@ -157,6 +188,7 @@ export const AppConstants = {
   PAGINATION: {
     DEFAULT_PAGE: 1,
     DEFAULT_PAGE_SIZE: 20,
+    SEARCH_DEBOUNCE_MS: 300,
   },
 
   REPORTS: {
@@ -183,11 +215,22 @@ export const AppConstants = {
   HTTP: {
     OK: 200,
     UNAUTHORIZED: 401,
+    SERVER_ERROR: 500,
+    TIMEOUT_MS: 20000,
     METHOD: {
       GET: 'GET',
     },
     HEADER_AUTHORIZATION: 'Authorization',
     AUTH_SCHEME: 'Bearer ',
+  },
+
+  // React Query cache behaviour
+  QUERY: {
+    STALE_TIME_MS: 1000 * 60 * 5,
+    MAX_RETRIES: 2,
+    APP_STATE_ACTIVE: 'active',
+    // Writes to these paths don't change business data, so they don't invalidate the cache.
+    NO_INVALIDATE_PATHS: ['/api/Auth/', '/api/Device/', '/api/Notification/', '/api/Debug/'],
   },
 
   // Platform identifiers & Android API levels
@@ -273,6 +316,16 @@ export const AppConstants = {
     REPORT_STAT_CARDS: 4,
     REPORT_TABLE_ROWS: 5,
     REPORT_BALANCE_ROWS: 5,
+  },
+
+  // Device contact picker (Android OOMs if all rows mount at once)
+  CONTACT_PICKER: {
+    MAP_CHUNK_SIZE: 250,
+    ROW_HEIGHT: 65,
+    INITIAL_NUM_TO_RENDER: 16,
+    MAX_TO_RENDER_PER_BATCH: 12,
+    WINDOW_SIZE: 7,
+    SEARCH_DEBOUNCE_MS: 150,
   },
 
   // Client detail tab content layout
@@ -532,5 +585,8 @@ export const AppConstants = {
   PUSH: {
     ANDROID_CHANNEL_ID: 'hamzatex',
     ANDROID_CHANNEL_NAME: 'HamzaTex Alerts',
+    /** Status-bar icon drawable name (white alpha). Matches AndroidManifest FCM default + res/drawable ic_stat_notify. */
+    ANDROID_SMALL_ICON: 'ic_stat_notify',
+    ANDROID_ICON_COLOR: '#1A56DB',
   },
 } as const;

@@ -1,6 +1,6 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 
-import { useFocusEffect, useRoute } from '@react-navigation/native';
+import { useRoute } from '@react-navigation/native';
 
 import { ExpenseDetailComponent } from '@components/expenses/ExpenseDetailComponent';
 
@@ -12,12 +12,6 @@ const ExpenseDetailScreen = () => {
   const route = useRoute<ExpenseDetailScreenProps['route']>();
   const { expenseId } = route.params;
   const handlers = useExpenseDetail(expenseId);
-
-  useFocusEffect(
-    useCallback(() => {
-      handlers.load();
-    }, [expenseId]),
-  );
 
   return <ExpenseDetailComponent {...handlers} />;
 };

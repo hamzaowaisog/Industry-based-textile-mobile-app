@@ -66,12 +66,9 @@ export type EditOrderFormValues = {
 };
 
 export type OrderStore = {
-  currentOrder: OrderDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchOrderDetail: (orderId: number) => Promise<void>;
   createOrder: (values: CreateOrderFormValues) => Promise<{ success: boolean; error?: string }>;
   updateOrder: (
     id: number,
@@ -79,8 +76,6 @@ export type OrderStore = {
     notes?: string | null,
   ) => Promise<{ success: boolean; error?: string }>;
   deleteOrder: (id: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentOrder: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type OrderListComponentProps = {

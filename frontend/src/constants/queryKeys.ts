@@ -9,7 +9,8 @@
  * Keys are hierarchical. Each namespace exposes:
  *   - `all`        the invalidation root — invalidating it cascades (prefix
  *                  match) to every list, detail and sub-query in the namespace
- *   - `list()`     the paginated infinite list
+ *   - `list()`     the paginated infinite list (server-side filters, where the
+ *                  list has them, are appended so each filter combo caches apart)
  *   - `detail(id)` a single record
  * plus namespace-specific sub-queries where needed (e.g. product movements,
  * and `clients.options()` for the non-paginated picker lookup, which must stay
@@ -21,13 +22,21 @@
 export const queryKeys = {
   clients: {
     all: ['clients'],
-    list: () => [...queryKeys.clients.all, 'list'],
+    list: (...filters: (number | string | null)[]) => [
+      ...queryKeys.clients.all,
+      'list',
+      ...filters.map(String),
+    ],
     options: () => [...queryKeys.clients.all, 'options'],
     detail: (id: number) => [...queryKeys.clients.all, 'detail', id],
   },
   orders: {
     all: ['orders'],
-    list: () => [...queryKeys.orders.all, 'list'],
+    list: (...filters: (number | string | null)[]) => [
+      ...queryKeys.orders.all,
+      'list',
+      ...filters.map(String),
+    ],
     detail: (id: number) => [...queryKeys.orders.all, 'detail', id],
   },
   products: {
@@ -38,12 +47,20 @@ export const queryKeys = {
   },
   purchases: {
     all: ['purchases'],
-    list: () => [...queryKeys.purchases.all, 'list'],
+    list: (...filters: (number | string | null)[]) => [
+      ...queryKeys.purchases.all,
+      'list',
+      ...filters.map(String),
+    ],
     detail: (id: number) => [...queryKeys.purchases.all, 'detail', id],
   },
   payments: {
     all: ['payments'],
-    list: () => [...queryKeys.payments.all, 'list'],
+    list: (...filters: (number | string | null)[]) => [
+      ...queryKeys.payments.all,
+      'list',
+      ...filters.map(String),
+    ],
     detail: (id: number) => [...queryKeys.payments.all, 'detail', id],
     summary: () => [...queryKeys.payments.all, 'summary'],
   },
@@ -57,7 +74,11 @@ export const queryKeys = {
     all: ['expenses'],
     list: () => [...queryKeys.expenses.all, 'list'],
     detail: (id: number) => [...queryKeys.expenses.all, 'detail', id],
-    monthSummary: () => [...queryKeys.expenses.all, 'monthSummary'],
+    monthSummary: (expenseTypeId?: number | 'all') => [
+      ...queryKeys.expenses.all,
+      'monthSummary',
+      expenseTypeId ?? 'all',
+    ],
   },
   stockMovements: {
     all: ['stockMovements'],

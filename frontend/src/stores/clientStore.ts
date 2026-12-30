@@ -1,33 +1,18 @@
 import { create } from 'zustand';
 
 import type { ClientCreateViewModel, ClientUpdateViewModel } from '@api/models';
-import { queryClient } from '@api/queryClient';
-import { queryKeys } from '@constants/queryKeys';
 
 import {
   createClientAsync,
   deleteClientAsync,
-  fetchClientDetailAsync,
   setClientActiveAsync,
   updateClientAsync,
 } from '../core/clients';
 import type { ClientStore } from '../types/clients.types';
 
-export const useClientStore = create<ClientStore>((set, get) => ({
-  currentClient: null,
-  detailLoading: false,
+export const useClientStore = create<ClientStore>((set) => ({
   submitting: false,
   error: null,
-
-  fetchClientDetail: async (serverId) => {
-    set({ detailLoading: true, currentClient: null });
-    try {
-      const detail = await fetchClientDetailAsync(serverId);
-      set({ currentClient: detail, detailLoading: false });
-    } catch {
-      set({ detailLoading: false });
-    }
-  },
 
   createClient: async (values) => {
     set({ submitting: true });
@@ -63,26 +48,7 @@ export const useClientStore = create<ClientStore>((set, get) => ({
     return result;
   },
 
-  deleteClient: async (serverId) => {
-    const result = await deleteClientAsync(serverId);
-    if (result.success) {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.clients.all });
-    }
-    return result;
-  },
+  deleteClient: (serverId) => deleteClientAsync(serverId),
 
-  setClientActive: async (serverId, isActive) => {
-    const result = await setClientActiveAsync(serverId, isActive);
-    if (result.success) {
-      const current = get().currentClient;
-      if (current && current.clientId === serverId) {
-        set({ currentClient: { ...current, isActive } });
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.clients.all });
-    }
-    return result;
-  },
-
-  clearCurrentClient: () => set({ currentClient: null }),
-  prepareDetailLoad: () => set({ detailLoading: true, currentClient: null }),
+  setClientActive: (serverId, isActive) => setClientActiveAsync(serverId, isActive),
 }));

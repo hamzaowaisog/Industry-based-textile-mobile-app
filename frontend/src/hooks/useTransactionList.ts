@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
@@ -11,11 +11,16 @@ import { fetchTransactionsPageAsync, fetchTransactionsSummaryAsync } from '../co
 import type { LedgerStackParamList } from '../types/navigation.types';
 import type { TransactionListFilter, TransactionRow } from '../types/transactions.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 const { CREDIT, DEBIT } = AppConstants.TRANS_TYPE;
 
 export const useTransactionList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<LedgerStackParamList>>();
+  const isFocused = useRefreshOnFocus(
+    queryKeys.transactions.list(),
+    queryKeys.transactions.summary(),
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState<TransactionListFilter>('all');
@@ -23,7 +28,7 @@ export const useTransactionList = () => {
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: TransactionRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -36,21 +41,14 @@ export const useTransactionList = () => {
         fetchTransactionsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
 
   const { data: summary, refetch: refetchSummary } = useQuery({
     queryKey: queryKeys.transactions.summary(),
     queryFn: fetchTransactionsSummaryAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchSummary();
-    }, [refetch, refetchSummary]),
-  );
 
   const allTransactions = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
@@ -112,7 +110,7 @@ export const useTransactionList = () => {
     totalCount,
     totalCredit,
     totalDebit,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     activeFilter,

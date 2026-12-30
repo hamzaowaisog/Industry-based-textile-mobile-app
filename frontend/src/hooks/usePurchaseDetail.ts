@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { usePurchaseStore } from '@stores/purchaseStore';
@@ -13,37 +14,29 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { purchaseDetailQuery } from '../core/detailQueries';
 import type { MainStackParamList, PurchaseStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const usePurchaseDetail = (purchaseId: number) => {
   const navigation =
     useNavigation<NativeStackNavigationProp<PurchaseStackParamList & MainStackParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentPurchase,
-    detailLoading,
-    submitting,
-    fetchPurchaseDetail,
-    updatePurchase,
-    deletePurchase,
-    clearCurrentPurchase,
-    prepareDetailLoad,
-  } = usePurchaseStore();
+  const { submitting, updatePurchase, deletePurchase } = usePurchaseStore();
+  const isFocused = useRefreshOnFocus(purchaseDetailQuery(purchaseId).queryKey);
+  const { data: currentPurchase = null, isLoading: detailLoading } = useQuery({
+    ...purchaseDetailQuery(purchaseId),
+    subscribed: isFocused,
+  });
 
   const canUpdate = roleId === AppConstants.ROLES.ADMIN || roleId === AppConstants.ROLES.STAFF;
   const canDelete = roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchPurchaseDetail(purchaseId);
-  }, [purchaseId, fetchPurchaseDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentPurchase();
     navigation.goBack();
-  }, [navigation, clearCurrentPurchase]);
+  }, [navigation]);
 
   const onSupplierPress = useCallback(
     (supplierId: number) => {
@@ -69,16 +62,14 @@ export const usePurchaseDetail = (purchaseId: number) => {
               AppConstants.PURCHASE_STATUS.IN_PROGRESS,
               currentPurchase.paymentTypeId,
             );
-            if (result.success) {
-              void fetchPurchaseDetail(purchaseId);
-            } else {
+            if (!result.success) {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
           },
         },
       ],
     );
-  }, [currentPurchase, purchaseId, updatePurchase, fetchPurchaseDetail]);
+  }, [currentPurchase, purchaseId, updatePurchase]);
 
   const onMarkReceived = useCallback(() => {
     if (!currentPurchase) return;
@@ -95,16 +86,14 @@ export const usePurchaseDetail = (purchaseId: number) => {
               AppConstants.PURCHASE_STATUS.DELIVERED,
               currentPurchase.paymentTypeId,
             );
-            if (result.success) {
-              void fetchPurchaseDetail(purchaseId);
-            } else {
+            if (!result.success) {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
           },
         },
       ],
     );
-  }, [currentPurchase, purchaseId, updatePurchase, fetchPurchaseDetail]);
+  }, [currentPurchase, purchaseId, updatePurchase]);
 
   const onCancelPurchase = useCallback(() => {
     if (!currentPurchase) return;
@@ -122,16 +111,14 @@ export const usePurchaseDetail = (purchaseId: number) => {
               AppConstants.PURCHASE_STATUS.CANCELLED,
               currentPurchase.paymentTypeId,
             );
-            if (result.success) {
-              void fetchPurchaseDetail(purchaseId);
-            } else {
+            if (!result.success) {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
           },
         },
       ],
     );
-  }, [currentPurchase, purchaseId, updatePurchase, fetchPurchaseDetail]);
+  }, [currentPurchase, purchaseId, updatePurchase]);
 
   const onEditPurchase = useCallback(
     (id: number) => {
@@ -192,7 +179,6 @@ export const usePurchaseDetail = (purchaseId: number) => {
     submitting,
     canUpdate,
     canDelete,
-    load,
     onBack,
     onSupplierPress,
     onMarkInProgress,

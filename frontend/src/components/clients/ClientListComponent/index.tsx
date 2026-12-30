@@ -70,7 +70,7 @@ export const ClientListComponent = ({
         <Text style={styles.headerTitle}>{t('clients.title')}</Text>
         <Text style={styles.headerSub}>
           {filter !== 'all' || search.trim().length > 0
-            ? t('clients.matchCount', { count: clients.length })
+            ? t('clients.matchCount', { count: totalCount })
             : t('clients.totalCount', { count: totalCount })}
         </Text>
       </View>

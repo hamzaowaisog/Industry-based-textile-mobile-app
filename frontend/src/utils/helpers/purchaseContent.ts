@@ -5,8 +5,8 @@ import { colors } from '@theme/colors';
 import { AppConstants } from '@constants/appConstants';
 import { AlertIcon, CheckIcon, ClockIcon, TruckIcon } from '@constants/svgAssets';
 
-import type { IconProps } from '@types/icon.types';
-import type { PurchaseStatusConfig, PurchaseStatusTab } from '@types/purchases.types';
+import type { IconProps } from '../../types/icon.types';
+import type { PurchaseStatusConfig, PurchaseStatusTab } from '../../types/purchases.types';
 
 export const PURCHASE_STATUS_CONFIG: Record<number, PurchaseStatusConfig> = {
   [AppConstants.PURCHASE_STATUS.PENDING]: {

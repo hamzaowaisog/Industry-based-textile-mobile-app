@@ -41,7 +41,7 @@ import { axiosInstance } from '../../../utils/axiosInstance';
 
 
 /**
- * @summary Get paginated clients. Staff see their own; Admin sees all clients across all users.
+ * @summary Get paginated clients. Optional clientTypeId and search (name or phone) filter before paging. Staff see their own; Admin sees all clients across all users.
  */
 export const clientGetAllClientsFiltered = (
     params?: ClientGetAllClientsFilteredParams,
@@ -113,7 +113,7 @@ export function useClientGetAllClientsFiltered<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Get paginated clients. Staff see their own; Admin sees all clients across all users.
+ * @summary Get paginated clients. Optional clientTypeId and search (name or phone) filter before paging. Staff see their own; Admin sees all clients across all users.
  */
 
 export function useClientGetAllClientsFiltered<TData = Awaited<ReturnType<typeof clientGetAllClientsFiltered>>, TError = unknown>(

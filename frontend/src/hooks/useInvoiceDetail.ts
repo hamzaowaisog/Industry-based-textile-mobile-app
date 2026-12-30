@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { useInvoiceStore } from '@stores/invoiceStore';
@@ -13,37 +14,29 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { invoiceDetailQuery } from '../core/detailQueries';
 import type { InvoiceStackParamList, MainDrawerParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useInvoiceDetail = (invoiceId: number) => {
   const navigation =
     useNavigation<NativeStackNavigationProp<InvoiceStackParamList & MainDrawerParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentInvoice,
-    detailLoading,
-    submitting,
-    fetchInvoiceDetail,
-    deleteInvoice,
-    changeInvoiceStatus,
-    clearCurrentInvoice,
-    prepareDetailLoad,
-  } = useInvoiceStore();
+  const { submitting, deleteInvoice, changeInvoiceStatus } = useInvoiceStore();
+  const isFocused = useRefreshOnFocus(invoiceDetailQuery(invoiceId).queryKey);
+  const { data: currentInvoice = null, isLoading: detailLoading } = useQuery({
+    ...invoiceDetailQuery(invoiceId),
+    subscribed: isFocused,
+  });
 
   const canUpdate = roleId === AppConstants.ROLES.ADMIN || roleId === AppConstants.ROLES.STAFF;
   const canDelete = roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchInvoiceDetail(invoiceId);
-  }, [invoiceId, fetchInvoiceDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentInvoice();
     navigation.goBack();
-  }, [navigation, clearCurrentInvoice]);
+  }, [navigation]);
 
   const onClientPress = useCallback(
     (clientId: number) => {
@@ -64,30 +57,25 @@ export const useInvoiceDetail = (invoiceId: number) => {
 
   const onIssue = useCallback(() => {
     if (!currentInvoice) return;
-    Alert.alert(
-      i18n.t('invoices.detail.issueConfirm'),
-      i18n.t('invoices.detail.issueConfirmMsg'),
-      [
-        { text: i18n.t('common.cancel'), style: 'cancel' },
-        {
-          text: i18n.t('invoices.detail.issue'),
-          style: 'destructive',
-          onPress: async () => {
-            const result = await changeInvoiceStatus(
-              currentInvoice.id,
-              AppConstants.INVOICE_STATUS.ISSUED,
-            );
-            if (result.success) {
-              showSuccess(i18n.t('invoices.detail.statusChanged'), '');
-              void fetchInvoiceDetail(invoiceId);
-            } else {
-              Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
-            }
-          },
+    Alert.alert(i18n.t('invoices.detail.issueConfirm'), i18n.t('invoices.detail.issueConfirmMsg'), [
+      { text: i18n.t('common.cancel'), style: 'cancel' },
+      {
+        text: i18n.t('invoices.detail.issue'),
+        style: 'destructive',
+        onPress: async () => {
+          const result = await changeInvoiceStatus(
+            currentInvoice.id,
+            AppConstants.INVOICE_STATUS.ISSUED,
+          );
+          if (result.success) {
+            showSuccess(i18n.t('invoices.detail.statusChanged'), '');
+          } else {
+            Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
+          }
         },
-      ],
-    );
-  }, [currentInvoice, invoiceId, changeInvoiceStatus, fetchInvoiceDetail]);
+      },
+    ]);
+  }, [currentInvoice, invoiceId, changeInvoiceStatus]);
 
   const onCancel = useCallback(() => {
     if (!currentInvoice) return;
@@ -106,7 +94,6 @@ export const useInvoiceDetail = (invoiceId: number) => {
             );
             if (result.success) {
               showSuccess(i18n.t('invoices.detail.statusChanged'), '');
-              void fetchInvoiceDetail(invoiceId);
             } else {
               Alert.alert(i18n.t('common.error'), result.error ?? i18n.t('common.errorGeneric'));
             }
@@ -114,7 +101,7 @@ export const useInvoiceDetail = (invoiceId: number) => {
         },
       ],
     );
-  }, [currentInvoice, invoiceId, changeInvoiceStatus, fetchInvoiceDetail]);
+  }, [currentInvoice, invoiceId, changeInvoiceStatus]);
 
   const onDelete = useCallback(() => {
     if (!currentInvoice) return;
@@ -162,7 +149,6 @@ export const useInvoiceDetail = (invoiceId: number) => {
     submitting,
     canUpdate,
     canDelete,
-    load,
     onBack,
     onClientPress,
     onEdit,

@@ -3,6 +3,7 @@ using HamzaTex.Api.Entities;
 using HamzaTex.Api.Helpers;
 using HamzaTex.Api.Models;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 
 namespace HamzaTex.Api.Services;
 
@@ -14,7 +15,7 @@ public interface IInvoiceService
     /// <summary>Get full invoice detail by ID including lines and linked transactions. Admin can access any invoice; non-admins only invoices they created.</summary>
     Task<Response<InvoiceDetailDto>> GetByIdAsync(int id, int userId, bool isAdmin);
     /// <summary>Get all invoices paginated with rich data. Admin sees all; staff see invoices they created.</summary>
-    Task<Response<PagedList<InvoiceDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin);
+    Task<Response<PagedList<InvoiceDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int maxPageSize = 100);
     /// <summary>Get aggregate receivable/payable totals (excluding cancelled invoices) and total count across the full invoice set. Admin sees all; staff see invoices they created.</summary>
     Task<Response<InvoiceSummaryDto>> GetSummaryAsync(int userId, bool isAdmin);
     /// <summary>Get all invoices for a client with aggregate stats. Admin sees all; non-admins see only invoices they created.</summary>
@@ -79,6 +80,35 @@ public class InvoiceService : IInvoiceService
         return $"{prefix}{seq:D4}";
     }
 
+    /// <summary>
+    /// Assigns an invoice number and saves a newly-built invoice, retrying with a freshly generated
+    /// number if a concurrent create wins the race on the unique <c>IX_invoices_number</c> index —
+    /// <see cref="GenerateInvoiceNumberAsync"/> picks "last + 1" with no locking, so two concurrent
+    /// creates in the same year can compute the same next number.
+    /// </summary>
+    private async Task SaveNewInvoiceAsync(Invoice invoice, int maxAttempts = 8)
+    {
+        invoice.InvoiceNumber = await GenerateInvoiceNumberAsync();
+        await _db.Invoices.AddAsync(invoice);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _db.SaveChangesAsync();
+                return;
+            }
+            catch (DbUpdateException ex) when (attempt < maxAttempts && IsDuplicateInvoiceNumber(ex))
+            {
+                invoice.InvoiceNumber = await GenerateInvoiceNumberAsync();
+            }
+        }
+    }
+
+    private static bool IsDuplicateInvoiceNumber(DbUpdateException ex) =>
+        ex.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry } mysqlEx
+            && mysqlEx.Message.Contains("invoices_number", StringComparison.OrdinalIgnoreCase);
+
     // ── Create (standalone) ──────────────────────────────────────────────────
 
     public async Task<Response<InvoiceDto>> CreateAsync(CreateInvoiceDto model, int userId)
@@ -90,9 +120,8 @@ public class InvoiceService : IInvoiceService
         if (client is null)
             return Response<InvoiceDto>.ErrorResponse("Not found", "Client not found.");
 
-        var number = await GenerateInvoiceNumberAsync();
         var issueDate = DateOnly.FromDateTime(DateTime.UtcNow);
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
         var issueDateHijri = HijriDateHelper.ToHijriString(issueDate, hijriOffset);
         var dueDateHijri = model.DueDate is null
             ? null
@@ -102,7 +131,6 @@ public class InvoiceService : IInvoiceService
 
         var invoice = new Invoice
         {
-            InvoiceNumber   = number,
             OrderId         = model.OrderId,
             PurchaseId      = model.PurchaseId,
             ClientId        = model.ClientId,
@@ -128,8 +156,7 @@ public class InvoiceService : IInvoiceService
             });
         }
 
-        await _db.Invoices.AddAsync(invoice);
-        await _db.SaveChangesAsync();
+        await SaveNewInvoiceAsync(invoice);
 
         var saved = await LoadInvoiceWithIncludes(invoice.Id);
         return Response<InvoiceDto>.SuccessResponse(ToDto(saved!), "Invoice created.");
@@ -145,14 +172,12 @@ public class InvoiceService : IInvoiceService
 
         if (order is null) return null;
 
-        var number = await GenerateInvoiceNumberAsync();
         var total  = order.OrderLines.Sum(l => l.Qty * l.UnitPrice);
         var issueDate = DateOnly.FromDateTime(DateTime.UtcNow);
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
 
         var invoice = new Invoice
         {
-            InvoiceNumber   = number,
             OrderId         = orderId,
             ClientId        = order.ClientId ?? 0,
             InvoiceStatusId = StatusDraft,
@@ -174,8 +199,7 @@ public class InvoiceService : IInvoiceService
             });
         }
 
-        await _db.Invoices.AddAsync(invoice);
-        await _db.SaveChangesAsync();
+        await SaveNewInvoiceAsync(invoice);
 
         var saved = await LoadInvoiceWithIncludes(invoice.Id);
         return saved is not null ? ToDto(saved) : null;
@@ -191,14 +215,12 @@ public class InvoiceService : IInvoiceService
 
         if (purchase is null) return null;
 
-        var number = await GenerateInvoiceNumberAsync();
         var total  = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
         var issueDate = DateOnly.FromDateTime(DateTime.UtcNow);
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
 
         var invoice = new Invoice
         {
-            InvoiceNumber   = number,
             PurchaseId      = purchaseId,
             ClientId        = purchase.SupplierId ?? 0,
             InvoiceStatusId = StatusDraft,
@@ -220,8 +242,7 @@ public class InvoiceService : IInvoiceService
             });
         }
 
-        await _db.Invoices.AddAsync(invoice);
-        await _db.SaveChangesAsync();
+        await SaveNewInvoiceAsync(invoice);
 
         var saved = await LoadInvoiceWithIncludes(invoice.Id);
         return saved is not null ? ToDto(saved) : null;
@@ -276,14 +297,14 @@ public class InvoiceService : IInvoiceService
             await _db.SaveChangesAsync();
             if (invoice.CreatedByUserId.HasValue)
             {
-                try { await _notification.CreateAsync(new CreateNotificationDto
+                await _notification.TryCreateAsync(new CreateNotificationDto
                 {
                     UserId = invoice.CreatedByUserId.Value,
                     Type = "invoice_paid",
                     Title = "Invoice Fully Paid",
                     Body = $"Invoice {invoice.InvoiceNumber} has been fully paid (PKR {invoice.TotalAmount:F2})",
                     EntityId = invoice.Id
-                }); } catch { }
+                });
             }
         }
     }
@@ -302,39 +323,48 @@ public class InvoiceService : IInvoiceService
         return Response<InvoiceDetailDto>.SuccessResponse(ToDetailDto(invoice), "Invoice fetched.");
     }
 
-    public async Task<Response<PagedList<InvoiceDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin)
+    public async Task<Response<PagedList<InvoiceDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int maxPageSize = 100)
     {
         var query = InvoiceQueryWithIncludes().AsQueryable();
         if (!isAdmin)
             query = query.Where(i => i.CreatedByUserId == userId);
 
-        query = query.OrderByDescending(i => i.CreatedAt);
-        var paged = await PagedList<Invoice>.CreateAsync(query, page, pageSize);
+        query = query.OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id);
+        var paged = await PagedList<Invoice>.CreateAsync(query, page, pageSize, maxPageSize);
         var pagedList = new PagedList<InvoiceDto>(paged.Items.Select(i => ToDto(i)).ToList(), paged.Page, paged.PageSize, paged.TotalCount);
         return Response<PagedList<InvoiceDto>>.SuccessResponse(pagedList, "Invoices fetched.");
     }
 
     public async Task<Response<InvoiceSummaryDto>> GetSummaryAsync(int userId, bool isAdmin)
     {
-        var query = InvoiceQueryWithIncludes().AsQueryable();
+        // DB-side aggregate — avoids loading every invoice with its full include graph just to sum two fields.
+        var query = _db.Invoices.AsNoTracking().AsQueryable();
         if (!isAdmin)
             query = query.Where(i => i.CreatedByUserId == userId);
 
-        var invoices = await query.ToListAsync();
-        var dtos = invoices.Select(i => ToDto(i)).ToList();
+        var outstandingByInvoice = query
+            .Where(i => i.InvoiceStatusId != StatusCancelled)
+            .Select(i => new
+            {
+                i.PurchaseId,
+                Outstanding = i.TotalAmount - (i.PaymentAllocations
+                    .Where(a => !a.Payment.IsReversed)
+                    .Sum(a => (decimal?)a.AllocatedAmount) ?? 0)
+            });
 
-        var totalReceivable = dtos
-            .Where(d => d.Direction == "Receivable" && d.InvoiceStatusId != StatusCancelled)
-            .Sum(d => d.Outstanding);
-        var totalPayable = dtos
-            .Where(d => d.Direction == "Payable" && d.InvoiceStatusId != StatusCancelled)
-            .Sum(d => d.Outstanding);
+        var totalReceivable = await outstandingByInvoice
+            .Where(x => x.PurchaseId == null)
+            .SumAsync(x => x.Outstanding);
+        var totalPayable = await outstandingByInvoice
+            .Where(x => x.PurchaseId != null)
+            .SumAsync(x => x.Outstanding);
+        var totalCount = await query.CountAsync();
 
         var summary = new InvoiceSummaryDto
         {
             TotalReceivable = totalReceivable,
             TotalPayable = totalPayable,
-            TotalCount = dtos.Count,
+            TotalCount = totalCount,
         };
         return Response<InvoiceSummaryDto>.SuccessResponse(summary, "Invoice summary fetched.");
     }
@@ -410,14 +440,14 @@ public class InvoiceService : IInvoiceService
                 invoice.IssueDate = DateOnly.FromDateTime(DateTime.UtcNow);
             if (model.InvoiceStatusId.Value == StatusIssued && !wasIssued && invoice.CreatedByUserId.HasValue)
             {
-                try { await _notification.CreateAsync(new CreateNotificationDto
+                await _notification.TryCreateAsync(new CreateNotificationDto
                 {
                     UserId = invoice.CreatedByUserId.Value,
                     Type = "invoice_issued",
                     Title = "Invoice Issued",
                     Body = $"Invoice {invoice.InvoiceNumber} issued for PKR {invoice.TotalAmount:F2}",
                     EntityId = invoice.Id
-                }); } catch { }
+                });
             }
         }
         if (model.DueDate.HasValue)         invoice.DueDate         = model.DueDate.Value;
@@ -475,26 +505,35 @@ public class InvoiceService : IInvoiceService
         return null;
     }
 
-    private IQueryable<Invoice> InvoiceQueryWithIncludes() =>
-        _db.Invoices.AsNoTracking()
+    /// <summary>
+    /// Single source of truth for the standard Invoice include chain — was duplicated across a
+    /// no-tracking list-query builder and a tracked single-load method. <paramref name="tracked"/>
+    /// controls whether the result can be mutated and saved (needed by Create/Update call sites);
+    /// <paramref name="includeTransactions"/> adds the linked-transactions chain (only needed by
+    /// <see cref="LoadInvoiceWithIncludes"/> for <c>ToDetailDto</c>, not by list projections).
+    /// </summary>
+    private IQueryable<Invoice> InvoiceQueryWithIncludes(bool tracked = false, bool includeTransactions = false)
+    {
+        IQueryable<Invoice> query = tracked ? _db.Invoices : _db.Invoices.AsNoTracking();
+
+        query = query
             .Include(i => i.Client).ThenInclude(c => c!.ClientType)
             .Include(i => i.InvoiceStatus)
             .Include(i => i.InvoiceLines)
             .Include(i => i.PaymentAllocations).ThenInclude(a => a.Payment)
             .Include(i => i.Order)
-            .Include(i => i.Purchase)
-            .AsSplitQuery();
-    private async Task<Invoice?> LoadInvoiceWithIncludes(int id) =>
-        await _db.Invoices
-            .Include(i => i.Client).ThenInclude(c => c!.ClientType)
-            .Include(i => i.InvoiceStatus)
-            .Include(i => i.InvoiceLines)
-            .Include(i => i.PaymentAllocations).ThenInclude(a => a.Payment)
-            .Include(i => i.Transactions).ThenInclude(t => t.TransCategory)
-            .Include(i => i.Transactions).ThenInclude(t => t.TransType)
-            .Include(i => i.Order)
-            .Include(i => i.Purchase)
-            .AsSplitQuery()
+            .Include(i => i.Purchase);
+
+        if (includeTransactions)
+            query = query
+                .Include(i => i.Transactions).ThenInclude(t => t.TransCategory)
+                .Include(i => i.Transactions).ThenInclude(t => t.TransType);
+
+        return query.AsSplitQuery();
+    }
+
+    private Task<Invoice?> LoadInvoiceWithIncludes(int id) =>
+        InvoiceQueryWithIncludes(tracked: true, includeTransactions: true)
             .FirstOrDefaultAsync(i => i.Id == id);
 
     private static decimal ComputeAmountPaid(Invoice i) =>

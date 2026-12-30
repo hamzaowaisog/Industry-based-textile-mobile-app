@@ -179,10 +179,9 @@ All `src/` subfolders have TypeScript path aliases configured in `tsconfig.json`
 | `@constants/*`  | `src/constants/*`  |
 | `@navigation/*` | `src/navigation/*` |
 | `@db/*`         | `src/db/*`         |
-| `@types/*`      | `src/types/*`      |
 | `@locales/*`    | `src/locales/*`    |
 
-Always use aliases, never relative paths crossing folder boundaries.
+Always use aliases, never relative paths crossing folder boundaries. **Exception:** import from `src/types/` with a relative path. TypeScript reserves `@types/`, so that alias fails the type check (TS6137).
 
 ### API Layer (Orval + React Query)
 
@@ -243,7 +242,7 @@ Font family names: `Quicksand-Regular`, `Quicksand-Medium`, `Quicksand-SemiBold`
 
 ```ts
 // ✅ correct — type declared in src/types/login.types.ts, imported where needed
-import { LoginFormValues } from '@types/login.types';
+import type { LoginFormValues } from '../types/login.types';
 
 // ❌ wrong — type defined inline in a hook, component, store, screen, or util
 type LoginNavProp = NativeStackNavigationProp<AuthStackParamList, 'Login'>; // inside useLogin.ts

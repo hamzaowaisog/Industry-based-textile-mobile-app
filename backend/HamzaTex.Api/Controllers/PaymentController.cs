@@ -57,19 +57,21 @@ public class PaymentController : BaseController
         return ToActionResult(await _paymentService.CreateAsync(dto, userId.Value));
     }
 
-    /// <summary>Get all payments paginated. Staff see only their own; Admin sees all.</summary>
+    /// <summary>Get all payments paginated. Optional directionId and search (party name or allocated BillNo) filter before paging. Staff see only their own; Admin sees all.</summary>
     [HttpGet]
     [Authorize(Policy = "Authenticated")]
     [ProducesResponseType(typeof(Response<PagedList<PaymentDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
-        [FromQuery] bool includeReversed = false)
+        [FromQuery] bool includeReversed = false,
+        [FromQuery] int? directionId = null,
+        [FromQuery] string? search = null)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
 
-        return ToActionResult(await _paymentService.GetAllPaginatedAsync(page, pageSize, includeReversed, userId.Value, IsAdmin()));
+        return ToActionResult(await _paymentService.GetAllPaginatedAsync(page, pageSize, includeReversed, userId.Value, IsAdmin(), directionId, search));
     }
 
     /// <summary>Get aggregate received/paid totals and total count across the full payment set (independent of pagination). Staff see only their own; Admin sees all.</summary>
@@ -105,24 +107,6 @@ public class PaymentController : BaseController
             return authError;
 
         return ToActionResult(await _paymentService.GetAllByClientIdAsync(clientId, userId, IsAdmin()));
-    }
-
-    /// <summary>Filter payments by clientId, directionId, modeId, date range, and reversed flag.</summary>
-    [HttpGet("filtered")]
-    [ProducesResponseType(typeof(Response<List<PaymentDto>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetFiltered(
-        [FromQuery] int? clientId,
-        [FromQuery] int? directionId,
-        [FromQuery] int? modeId,
-        [FromQuery] DateOnly? dateFrom,
-        [FromQuery] DateOnly? dateTo,
-        [FromQuery] bool includeReversed = false)
-    {
-        var userId = GetUserId();
-        if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
-
-        return ToActionResult(await _paymentService.GetFilteredAsync(
-            clientId, directionId, modeId, dateFrom, dateTo, includeReversed, userId.Value, IsAdmin()));
     }
 
     /// <summary>Get unallocated credit balance for a client. Admin sees the client's full balance; non-admins see only credit from payments they recorded.</summary>
@@ -216,7 +200,7 @@ public class PaymentController : BaseController
         var userId = GetUserId();
         if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
 
-        var result = await _paymentService.GetFilteredAsync(null, null, null, null, null, includeReversed, userId.Value, IsAdmin());
+        var result = await _paymentService.GetAllAsync(includeReversed, userId.Value, IsAdmin());
         if (!result.Success || result.Data is null)
             return BadRequest(result.Message);
 

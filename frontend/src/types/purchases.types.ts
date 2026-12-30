@@ -65,13 +65,12 @@ export type EditPurchaseFormValues = {
 };
 
 export type PurchaseStore = {
-  currentPurchase: PurchaseDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchPurchaseDetail: (purchaseId: number) => Promise<void>;
-  createPurchase: (values: CreatePurchaseFormValues) => Promise<{ success: boolean; error?: string }>;
+  createPurchase: (
+    values: CreatePurchaseFormValues,
+  ) => Promise<{ success: boolean; error?: string }>;
   updatePurchase: (
     id: number,
     statusId: number,
@@ -79,8 +78,6 @@ export type PurchaseStore = {
     notes?: string | null,
   ) => Promise<{ success: boolean; error?: string }>;
   deletePurchase: (id: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentPurchase: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type PurchaseListComponentProps = {
@@ -171,11 +168,7 @@ export type CreatePurchaseComponentProps = {
   onFieldBlur: (field: keyof CreatePurchaseFormValues) => void;
   onAddLine: () => void;
   onRemoveLine: (index: number) => void;
-  onLineChange: (
-    index: number,
-    field: keyof PurchaseLineFormValues,
-    value: string,
-  ) => void;
+  onLineChange: (index: number, field: keyof PurchaseLineFormValues, value: string) => void;
   onSelectSupplier: () => void;
   onSupplierPicked: (id: number, name: string) => void;
   onSupplierPickerClose: () => void;

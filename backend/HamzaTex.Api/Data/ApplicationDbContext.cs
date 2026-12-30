@@ -287,6 +287,10 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser, I
             entity.Property(e => e.OrderDateHijri)
                 .HasMaxLength(10)
                 .HasColumnName("order_date_hijri");
+            entity.Property(e => e.Version)
+                .IsConcurrencyToken()
+                .HasDefaultValue(0)
+                .HasColumnName("version");
 
             entity.HasOne(d => d.Client).WithMany(p => p.Orders)
                 .HasForeignKey(d => d.ClientId)
@@ -364,6 +368,10 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser, I
             entity.Property(e => e.ReversedByPaymentId).HasColumnName("reversed_by_payment_id");
             entity.Property(e => e.OriginalPaymentId).HasColumnName("original_payment_id");
             entity.Property(e => e.TransactionId).HasColumnName("transaction_id");
+            entity.Property(e => e.Version)
+                .IsConcurrencyToken()
+                .HasDefaultValue(0)
+                .HasColumnName("version");
 
             entity.HasOne(d => d.PartyClient).WithMany(p => p.Payments)
                 .HasForeignKey(d => d.PartyClientId)
@@ -493,6 +501,10 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser, I
                 .HasColumnName("reorder_level");
             entity.Property(e => e.Sku).HasColumnName("sku");
             entity.Property(e => e.UnitId).HasColumnName("unit_id");
+            entity.Property(e => e.Version)
+                .IsConcurrencyToken()
+                .HasDefaultValue(0)
+                .HasColumnName("version");
 
             entity.HasOne(d => d.Unit).WithMany()
                 .HasForeignKey(d => d.UnitId)
@@ -517,6 +529,10 @@ public partial class ApplicationDbContext : IdentityDbContext<ApplicationUser, I
             entity.Property(e => e.PurchaseDateHijri)
                 .HasMaxLength(10)
                 .HasColumnName("purchase_date_hijri");
+            entity.Property(e => e.Version)
+                .IsConcurrencyToken()
+                .HasDefaultValue(0)
+                .HasColumnName("version");
 
             entity.Property(e => e.Notes).HasColumnName("notes");
             entity.Property(e => e.CreatedAt)

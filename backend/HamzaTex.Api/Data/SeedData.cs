@@ -186,6 +186,42 @@ public static class SeedData
             Id = 9,
             Name = "Opening Balance",
             CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 10,
+            Name = "General Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 11,
+            Name = "Entertainment Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 12,
+            Name = "Cartidge Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 13,
+            Name = "Folding Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 14,
+            Name = "Bill Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new TransCategory
+        {
+            Id = 15,
+            Name = "Other Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
         }
     ];
 
@@ -201,6 +237,42 @@ public static class SeedData
         {
             Id = 2,
             Name = "Home Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 3,
+            Name = "General Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 4,
+            Name = "Entertainment Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 5,
+            Name = "Cartidge Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 6,
+            Name = "Folding Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 7,
+            Name = "Bill Expenses",
+            CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
+        },
+        new ExpenseType
+        {
+            Id = 8,
+            Name = "Other Expenses",
             CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow)
         }
     ];
@@ -290,10 +362,80 @@ public static class SeedData
         new Unit { Id = 7, Name = "cone", CreatedAt = DateOnly.FromDateTime(DateTime.UtcNow) },
     ];
 
-    public static async Task EnsureSeedDataAsync(ApplicationDbContext context, CancellationToken cancellationToken = default)
+    public static async Task EnsureSeedDataAsync(ApplicationDbContext context, ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         await SeedStatusesAsync(context, cancellationToken);
         await SeedSystemSettingAsync(context, cancellationToken);
+        try
+        {
+            // Idempotent: keeps P&L views aligned with all expense ledger categories.
+            // Never blocks API boot if view SQL fails (e.g. partial schema on an old deploy).
+            await EnsureProfitLossViewsAsync(context, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Best-effort — lookups above already succeeded, so don't block boot — but surface it, it's silent data drift otherwise.
+            logger?.LogError(ex, "EnsureProfitLossViewsAsync failed — P&L views may be stale.");
+        }
+    }
+
+    /// <summary>
+    /// CREATE OR REPLACE the gregorian/hijri P&amp;L views so total_expenses includes all
+    /// seeded expense TransCategory ids (3,4,10–15). Safe to run on every startup.
+    /// Uses CREATE OR REPLACE (never DROP first) so a failed recreate cannot leave
+    /// production without a working view.
+    /// </summary>
+    private static async Task EnsureProfitLossViewsAsync(ApplicationDbContext context, CancellationToken cancellationToken)
+    {
+        const string expenseCategoryIds = "3, 4, 10, 11, 12, 13, 14, 15";
+
+        await context.Database.ExecuteSqlRawAsync($@"
+            CREATE OR REPLACE VIEW v_monthly_profit_loss AS
+            SELECT
+                ROW_NUMBER() OVER (ORDER BY month) AS id,
+                month,
+                total_sales,
+                total_purchases,
+                total_expenses,
+                (total_sales - total_purchases)                  AS gross_profit,
+                (total_sales - total_purchases - total_expenses)  AS net_profit
+            FROM (
+                SELECT
+                    DATE_FORMAT(t.trans_date, '%Y-%m-01') AS month,
+                    SUM(CASE WHEN t.trans_category_id = 1 THEN t.amount ELSE 0 END) AS total_sales,
+                    SUM(CASE WHEN t.trans_category_id = 2 THEN t.amount ELSE 0 END) AS total_purchases,
+                    SUM(CASE WHEN t.trans_category_id IN ({expenseCategoryIds}) THEN t.amount ELSE 0 END) AS total_expenses
+                FROM transactions t
+                GROUP BY DATE_FORMAT(t.trans_date, '%Y-%m-01')
+            ) x;", cancellationToken);
+
+        try
+        {
+            await context.Database.ExecuteSqlRawAsync($@"
+                CREATE OR REPLACE VIEW v_monthly_profit_loss_hijri AS
+                SELECT
+                    ROW_NUMBER() OVER (ORDER BY hijri_month) AS id,
+                    hijri_month,
+                    total_sales,
+                    total_purchases,
+                    total_expenses,
+                    (total_sales - total_purchases) AS gross_profit,
+                    (total_sales - total_purchases - total_expenses) AS net_profit
+                FROM (
+                    SELECT
+                        SUBSTRING(t.trans_date_hijri, 1, 7) AS hijri_month,
+                        SUM(CASE WHEN t.trans_category_id = 1 THEN t.amount ELSE 0 END) AS total_sales,
+                        SUM(CASE WHEN t.trans_category_id = 2 THEN t.amount ELSE 0 END) AS total_purchases,
+                        SUM(CASE WHEN t.trans_category_id IN ({expenseCategoryIds}) THEN t.amount ELSE 0 END) AS total_expenses
+                    FROM transactions t
+                    WHERE t.trans_date_hijri IS NOT NULL
+                    GROUP BY SUBSTRING(t.trans_date_hijri, 1, 7)
+                ) x;", cancellationToken);
+        }
+        catch
+        {
+            // Hijri column/migration may not exist yet on older deploys — gregorian view is enough to stay up.
+        }
     }
 
     /// <summary>Ensures exactly one SystemSetting row exists. No-op if one already exists (safe to re-run on every startup).</summary>

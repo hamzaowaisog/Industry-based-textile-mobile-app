@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { useExpenseStore } from '@stores/expenseStore';
@@ -13,35 +14,28 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { expenseDetailQuery } from '../core/detailQueries';
 import type { ExpenseStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useExpenseDetail = (expenseId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<ExpenseStackParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentExpense,
-    detailLoading,
-    submitting,
-    fetchExpenseDetail,
-    deleteExpense,
-    clearCurrentExpense,
-    prepareDetailLoad,
-  } = useExpenseStore();
+  const { submitting, deleteExpense } = useExpenseStore();
+  const isFocused = useRefreshOnFocus(expenseDetailQuery(expenseId).queryKey);
+  const { data: currentExpense = null, isLoading: detailLoading } = useQuery({
+    ...expenseDetailQuery(expenseId),
+    subscribed: isFocused,
+  });
 
   const canUpdate = roleId === AppConstants.ROLES.ADMIN || roleId === AppConstants.ROLES.STAFF;
   const canDelete = roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchExpenseDetail(expenseId);
-  }, [expenseId, fetchExpenseDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentExpense();
     navigation.goBack();
-  }, [navigation, clearCurrentExpense]);
+  }, [navigation]);
 
   const onEdit = useCallback(
     (id: number) => {
@@ -87,7 +81,6 @@ export const useExpenseDetail = (expenseId: number) => {
     submitting,
     canUpdate,
     canDelete,
-    load,
     onBack,
     onEdit,
     onDelete,

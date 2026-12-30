@@ -12,6 +12,13 @@ public interface INotificationService
     /// <summary>Create a notification for a user and fan-out an FCM push to all their devices.</summary>
     Task<Response<NotificationDto>> CreateAsync(CreateNotificationDto dto);
 
+    /// <summary>
+    /// Best-effort variant of <see cref="CreateAsync"/> — swallows and logs any failure instead of throwing.
+    /// Use at call sites where a notification/push failure must never fail the parent business operation
+    /// (e.g. after an order/payment/stock movement has already been committed).
+    /// </summary>
+    Task TryCreateAsync(CreateNotificationDto dto);
+
     /// <summary>Creates and pushes a notification to every Admin (RoleId = 1) user.</summary>
     Task CreateForAdminsAsync(string type, string title, string body, int? entityId = null);
 
@@ -35,11 +42,25 @@ public class NotificationService : INotificationService
 {
     private readonly ApplicationDbContext _db;
     private readonly IPushNotificationService _push;
+    private readonly ILogger<NotificationService> _logger;
 
-    public NotificationService(ApplicationDbContext db, IPushNotificationService push)
+    public NotificationService(ApplicationDbContext db, IPushNotificationService push, ILogger<NotificationService> logger)
     {
         _db = db;
         _push = push;
+        _logger = logger;
+    }
+
+    public async Task TryCreateAsync(CreateNotificationDto dto)
+    {
+        try
+        {
+            await CreateAsync(dto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to create notification of type {Type} for user {UserId}", dto.Type, dto.UserId);
+        }
     }
 
     public async Task<Response<NotificationDto>> CreateAsync(CreateNotificationDto dto)

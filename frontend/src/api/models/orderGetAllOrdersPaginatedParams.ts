@@ -9,4 +9,6 @@
 export type OrderGetAllOrdersPaginatedParams = {
 page?: number;
 pageSize?: number;
+statusId?: number;
+search?: string;
 };

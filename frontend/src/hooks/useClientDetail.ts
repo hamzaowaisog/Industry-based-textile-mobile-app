@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Alert } from 'react-native';
 
-import { useFocusEffect } from '@react-navigation/native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useClientStore } from '@stores/clientStore';
 
@@ -13,34 +13,28 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { clientDetailQuery } from '../core/detailQueries';
 import type { ClientTab } from '../types/clients.types';
 import type { ClientStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useClientDetail = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ClientStackParamList>>();
   const route = useRoute<RouteProp<ClientStackParamList, 'ClientDetail'>>();
   const { clientId } = route.params;
 
+  const { deleteClient, setClientActive } = useClientStore();
+  const isFocused = useRefreshOnFocus(clientDetailQuery(clientId).queryKey);
   const {
-    currentClient,
-    detailLoading,
-    fetchClientDetail,
-    prepareDetailLoad,
-    deleteClient,
-    setClientActive,
-  } = useClientStore();
+    data: currentClient = null,
+    isLoading: detailLoading,
+    refetch,
+  } = useQuery({ ...clientDetailQuery(clientId), subscribed: isFocused });
   const [tab, setTab] = useState<ClientTab>(AppConstants.CLIENT_TABS.ORDERS);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
-
-  useFocusEffect(
-    useCallback(() => {
-      prepareDetailLoad();
-      void fetchClientDetail(clientId);
-    }, [clientId, prepareDetailLoad, fetchClientDetail]),
-  );
 
   useEffect(() => {
     if (currentClient) {
@@ -54,9 +48,9 @@ export const useClientDetail = () => {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchClientDetail(clientId);
+    await refetch();
     setRefreshing(false);
-  }, [fetchClientDetail, clientId]);
+  }, [refetch]);
 
   const onBack = useCallback(() => navigation.goBack(), [navigation]);
 
@@ -148,7 +142,9 @@ export const useClientDetail = () => {
               setSubmitting(false);
               if (result.success) {
                 showSuccess(
-                  nextIsActive ? i18n.t('clients.activateSuccess') : i18n.t('clients.deactivateSuccess'),
+                  nextIsActive
+                    ? i18n.t('clients.activateSuccess')
+                    : i18n.t('clients.deactivateSuccess'),
                   '',
                 );
               } else {

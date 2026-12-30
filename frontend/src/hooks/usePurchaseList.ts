@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
-
-import { usePurchaseStore } from '@stores/purchaseStore';
 
 import { PURCHASE_STATUS_TAB_ID_MAP } from '@utils/helpers/purchaseContent';
 
@@ -14,18 +12,25 @@ import { queryKeys } from '@constants/queryKeys';
 import { fetchPurchasesPageAsync } from '../core/purchases';
 import type { PurchaseStackParamList } from '../types/navigation.types';
 import type { PurchaseRow, PurchaseStatusTab } from '../types/purchases.types';
+import { useDebouncedValue } from './useDebouncedValue';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const usePurchaseList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<PurchaseStackParamList>>();
-  const { prepareDetailLoad } = usePurchaseStore();
+  const isFocused = useRefreshOnFocus(queryKeys.purchases.list());
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<PurchaseStatusTab>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
+  const debouncedSearch = useDebouncedValue(
+    search.trim(),
+    AppConstants.PAGINATION.SEARCH_DEBOUNCE_MS,
+  );
+  const statusId = PURCHASE_STATUS_TAB_ID_MAP[activeTab];
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: PurchaseRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -33,36 +38,19 @@ export const usePurchaseList = () => {
       string[],
       number
     >({
-      queryKey: queryKeys.purchases.list(),
+      queryKey: queryKeys.purchases.list(statusId, debouncedSearch),
       queryFn: ({ pageParam }) =>
-        fetchPurchasesPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
+        fetchPurchasesPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE, {
+          statusId: statusId ?? undefined,
+          search: debouncedSearch || undefined,
+        }),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allPurchases = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
-
-  const filtered = useMemo(() => {
-    let result = allPurchases;
-    const statusId = PURCHASE_STATUS_TAB_ID_MAP[activeTab];
-    if (statusId !== null) result = result.filter((p) => p.statusId === statusId);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.supplierName.toLowerCase().includes(q) || (p.billNo ?? '').toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [allPurchases, activeTab, search]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -80,10 +68,9 @@ export const usePurchaseList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.PURCHASE_DETAIL, { purchaseId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onNewPurchase = useCallback(() => {
@@ -91,15 +78,18 @@ export const usePurchaseList = () => {
   }, [navigation]);
 
   const onListPdfPress = useCallback(() => {
-    void downloadPdf(AppConstants.PDF.PATHS.PURCHASE_LIST, AppConstants.PDF.FILENAMES.PURCHASE_LIST);
+    void downloadPdf(
+      AppConstants.PDF.PATHS.PURCHASE_LIST,
+      AppConstants.PDF.FILENAMES.PURCHASE_LIST,
+    );
   }, [downloadPdf]);
 
   return {
-    purchases: filtered,
+    purchases: allPurchases,
     totalCount,
     search,
     activeTab,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onTabChange: setActiveTab,

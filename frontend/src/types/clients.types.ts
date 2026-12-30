@@ -95,11 +95,8 @@ export type ClientFormValues = {
 };
 
 export type ClientStore = {
-  currentClient: ClientDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
-  fetchClientDetail: (serverId: number) => Promise<void>;
   createClient: (data: ClientFormValues) => Promise<{ success: boolean; error?: string }>;
   updateClient: (
     serverId: number,
@@ -110,8 +107,6 @@ export type ClientStore = {
     serverId: number,
     isActive: boolean,
   ) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentClient: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type ClientListComponentProps = {

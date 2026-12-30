@@ -1,6 +1,6 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 
-import { useFocusEffect, useRoute } from '@react-navigation/native';
+import { useRoute } from '@react-navigation/native';
 
 import { PurchaseDetailComponent } from '@components/purchases/PurchaseDetailComponent';
 
@@ -12,12 +12,6 @@ const PurchaseDetailScreen = () => {
   const route = useRoute<PurchaseDetailScreenProps['route']>();
   const { purchaseId } = route.params;
   const handlers = usePurchaseDetail(purchaseId);
-
-  useFocusEffect(
-    useCallback(() => {
-      handlers.load();
-    }, [purchaseId]),
-  );
 
   return <PurchaseDetailComponent {...handlers} />;
 };

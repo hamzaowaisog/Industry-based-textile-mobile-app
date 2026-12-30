@@ -8,7 +8,7 @@ import { AppCard } from '@components/common/AppCard';
 import { AppDonutChart } from '@components/common/AppDonutChart';
 
 import { formatAmount } from '@utils/helpers/formatCurrency';
-import { getExpenseCategoryColor } from '@utils/helpers/expenseContent';
+import { getExpenseSliceColor } from '@utils/helpers/expenseContent';
 
 import { AppConstants } from '@constants/appConstants';
 
@@ -27,17 +27,17 @@ export const ExpenseBreakdownCard = ({ categories }: ExpenseBreakdownCardProps) 
         ) : (
           <View style={styles.topRow}>
             <AppDonutChart
-              slices={categories.map((c) => ({
+              slices={categories.map((c, index) => ({
                 value: c.amount,
-                color: getExpenseCategoryColor(c.expenseTypeId),
+                color: getExpenseSliceColor(index),
               }))}
               size={AppConstants.DONUT.SIZE}
             />
             <View style={styles.legendWrap}>
-              {categories.map((c) => (
+              {categories.map((c, index) => (
                 <View key={c.expenseTypeId} style={styles.legendItem}>
                   <View
-                    style={[styles.legendDot, { backgroundColor: getExpenseCategoryColor(c.expenseTypeId) }]}
+                    style={[styles.legendDot, { backgroundColor: getExpenseSliceColor(index) }]}
                   />
                   <Text style={styles.legendText} numberOfLines={1}>
                     {c.name}

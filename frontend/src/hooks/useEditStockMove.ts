@@ -4,10 +4,11 @@ import { Alert } from 'react-native';
 
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
-import { useStockMovementStore } from '@stores/stockMovementStore';
 import { useMetaStore } from '@stores/metaStore';
+import { useStockMovementStore } from '@stores/stockMovementStore';
 
 import i18n from '@utils/i18n';
 import { showError, showSuccess } from '@utils/toast';
@@ -15,10 +16,11 @@ import { editStockMoveValidationSchema } from '@utils/validation/stockMovementsV
 
 import { AppConstants } from '@constants/appConstants';
 
+import { stockMovementDetailQuery } from '../core/detailQueries';
 import { fetchProductsAsync } from '../core/products';
-import type { EditStockMoveFormValues } from '../types/stockMovements.types';
 import type { EditStockMoveScreenProps, StockStackParamList } from '../types/navigation.types';
 import type { ProductPickerItem } from '../types/products.types';
+import type { EditStockMoveFormValues } from '../types/stockMovements.types';
 
 const INITIAL_VALUES: EditStockMoveFormValues = {
   productId: null,
@@ -36,13 +38,10 @@ export const useEditStockMove = () => {
   const route = useRoute<EditStockMoveScreenProps['route']>();
   const { movementId } = route.params;
 
-  const {
-    currentMovement,
-    detailLoading,
-    updateMovement,
-    fetchMovementDetail,
-    prepareDetailLoad,
-  } = useStockMovementStore();
+  const { updateMovement } = useStockMovementStore();
+  const { data: currentMovement = null, isLoading: detailLoading } = useQuery(
+    stockMovementDetailQuery(movementId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const [products, setProducts] = useState<ProductPickerItem[]>([]);
@@ -87,11 +86,6 @@ export const useEditStockMove = () => {
   });
 
   const { resetForm } = formik;
-
-  useEffect(() => {
-    prepareDetailLoad();
-    void fetchMovementDetail(movementId);
-  }, [movementId, fetchMovementDetail, prepareDetailLoad]);
 
   useEffect(() => {
     if (!currentMovement) return;

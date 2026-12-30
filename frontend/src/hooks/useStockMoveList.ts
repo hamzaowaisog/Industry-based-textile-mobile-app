@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-
-import { useStockMovementStore } from '@stores/stockMovementStore';
 
 import { AppConstants } from '@constants/appConstants';
 import { queryKeys } from '@constants/queryKeys';
@@ -16,19 +14,23 @@ import {
 import type { StockStackParamList } from '../types/navigation.types';
 import type { StockMoveListFilter, StockMoveRow } from '../types/stockMovements.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 const { IN, OUT } = AppConstants.MOVEMENT_TYPE;
 
 export const useStockMoveList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<StockStackParamList>>();
-  const { prepareDetailLoad } = useStockMovementStore();
+  const isFocused = useRefreshOnFocus(
+    queryKeys.stockMovements.list(),
+    queryKeys.stockMovements.summary(),
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeFilter, setActiveFilter] = useState<StockMoveListFilter>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: StockMoveRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -41,21 +43,14 @@ export const useStockMoveList = () => {
         fetchStockMovementsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
 
   const { data: summary, refetch: refetchSummary } = useQuery({
     queryKey: queryKeys.stockMovements.summary(),
     queryFn: fetchStockMovementsSummaryAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchSummary();
-    }, [refetch, refetchSummary]),
-  );
 
   const allMovements = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
@@ -98,10 +93,9 @@ export const useStockMoveList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.STOCK_MOVE_DETAIL, { movementId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onAddStockMove = useCallback(() => {
@@ -122,7 +116,7 @@ export const useStockMoveList = () => {
     totalOut,
     totalInUnitLabel,
     totalOutUnitLabel,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     activeFilter,

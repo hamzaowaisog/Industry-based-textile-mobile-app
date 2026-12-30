@@ -56,12 +56,9 @@ export type EditExpenseFormValues = {
 };
 
 export type ExpenseStore = {
-  currentExpense: ExpenseDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchExpenseDetail: (expenseId: number) => Promise<void>;
   createExpense: (
     values: AddExpenseFormValues,
   ) => Promise<{ success: boolean; error?: string; expenseId?: number }>;
@@ -70,13 +67,13 @@ export type ExpenseStore = {
     values: EditExpenseFormValues,
   ) => Promise<{ success: boolean; error?: string }>;
   deleteExpense: (expenseId: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentExpense: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type ExpenseSummaryCardProps = {
   summary: ExpenseMonthSummary | null;
   loading: boolean;
+  labelKey?: string;
+  labelName?: string | null;
 };
 
 export type ExpenseRowCardProps = {
@@ -96,6 +93,9 @@ export type ExpenseListComponentProps = {
   totalCount: number;
   summary: ExpenseMonthSummary | null;
   summaryLoading: boolean;
+  summaryLabelKey?: string;
+  summaryLabelName?: string | null;
+  isFiltered?: boolean;
   loading: boolean;
   refreshing: boolean;
   isFetchingNextPage: boolean;

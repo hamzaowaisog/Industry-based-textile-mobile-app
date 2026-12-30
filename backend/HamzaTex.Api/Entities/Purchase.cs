@@ -6,11 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HamzaTex.Api.Entities;
 
-[Index(nameof(SupplierId), Name = "IX_purchases_supplier_id")]
 [Index(nameof(StatusId), Name = "IX_purchases_status_id")]
 [Index(nameof(PaymentTypeId), Name = "IX_purchases_payment_type_id")]
 [Index(nameof(PurchaseDate), Name = "IX_purchases_purchase_date")]
 [Index(nameof(SupplierId), nameof(PurchaseDate), Name = "IX_purchases_supplier_date")]
+[Index(nameof(UserId), nameof(PurchaseDate), Name = "IX_purchases_user_date")]
 public partial class Purchase
 {
     [Key]
@@ -36,6 +36,9 @@ public partial class Purchase
     public string? BillNo { get; set; }
 
     public DateOnly? CreatedAt { get; set; }
+
+    /// <summary>Concurrency token, bumped on every save. A save based on an older version is rejected.</summary>
+    public int Version { get; set; }
 
     public virtual ICollection<PurchaseLine> PurchaseLines { get; set; } = new List<PurchaseLine>();
 

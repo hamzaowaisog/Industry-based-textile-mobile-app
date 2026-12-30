@@ -40,14 +40,14 @@ export const AppDonutChart = ({ slices, size }: AppDonutChartProps) => {
             offset += dash;
             return (
               <Circle
-                key={i}
+                key={`${slice.color}-${i}`}
                 cx={center}
                 cy={center}
                 r={radius}
                 stroke={slice.color}
                 strokeWidth={STROKE_WIDTH}
                 fill="none"
-                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDasharray={`${dash} ${circumference}`}
                 strokeDashoffset={dashOffset}
                 strokeLinecap="butt"
                 originX={center}

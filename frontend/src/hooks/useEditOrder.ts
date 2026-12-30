@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
 import { useMetaStore } from '@stores/metaStore';
@@ -15,6 +16,7 @@ import { editOrderStep2Schema } from '@utils/validation/orderValidation';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { orderDetailQuery } from '../core/detailQueries';
 import { updateOrderHeaderAsync, updateOrderLinesAsync } from '../core/orders';
 import { fetchProductsAsync } from '../core/products';
 import type { OrderStackParamList } from '../types/navigation.types';
@@ -31,7 +33,10 @@ const EMPTY_LINE: OrderLineFormValues = {
 
 export const useEditOrder = (orderId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<OrderStackParamList>>();
-  const { currentOrder, detailLoading, fetchOrderDetail } = useOrderStore();
+  const {} = useOrderStore();
+  const { data: currentOrder = null, isLoading: detailLoading } = useQuery(
+    orderDetailQuery(orderId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const [step, setStep] = useState<number>(AppConstants.ORDER_WIZARD.STEP_CLIENT);
@@ -98,10 +103,7 @@ export const useEditOrder = (orderId: number) => {
 
   // Pre-fill when order loads
   useEffect(() => {
-    if (!currentOrder || currentOrder.id !== orderId) {
-      void fetchOrderDetail(orderId);
-      return;
-    }
+    if (!currentOrder) return;
     const filled: EditOrderFormValues = {
       paymentTypeId: currentOrder.paymentTypeId,
       notes: currentOrder.notes ?? '',

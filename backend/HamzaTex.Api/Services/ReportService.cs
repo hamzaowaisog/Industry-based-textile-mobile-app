@@ -212,7 +212,7 @@ public class ReportService : IReportService
             .SumAsync(t => t.Amount);
 
         var expensesAmount = await _db.Transactions.AsNoTracking()
-            .Where(t => t.TransCategoryId == 3 || t.TransCategoryId == 4)
+            .Where(t => t.TransCategoryId != null && ExpenseLedger.CategoryIds.Contains(t.TransCategoryId.Value))
             .SumAsync(t => t.Amount);
 
         var orderCount = await _db.Orders.CountAsync();

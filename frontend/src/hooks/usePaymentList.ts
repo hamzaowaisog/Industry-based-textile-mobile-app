@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-
-import { usePaymentStore } from '@stores/paymentStore';
 
 import { PAYMENT_DIRECTION_TAB_ID_MAP } from '@utils/helpers/paymentContent';
 
@@ -14,18 +12,25 @@ import { queryKeys } from '@constants/queryKeys';
 import { fetchPaymentsPageAsync, fetchPaymentsSummaryAsync } from '../core/payments';
 import type { PaymentStackParamList } from '../types/navigation.types';
 import type { PaymentDirectionTab, PaymentRow } from '../types/payments.types';
+import { useDebouncedValue } from './useDebouncedValue';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const usePaymentList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<PaymentStackParamList>>();
-  const { prepareDetailLoad } = usePaymentStore();
+  const isFocused = useRefreshOnFocus(queryKeys.payments.list(), queryKeys.payments.summary());
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<PaymentDirectionTab>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
+  const debouncedSearch = useDebouncedValue(
+    search.trim(),
+    AppConstants.PAGINATION.SEARCH_DEBOUNCE_MS,
+  );
+  const directionId = PAYMENT_DIRECTION_TAB_ID_MAP[activeTab];
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: PaymentRow[]; hasNextPage: boolean },
       Error,
@@ -33,45 +38,24 @@ export const usePaymentList = () => {
       string[],
       number
     >({
-      queryKey: queryKeys.payments.list(),
+      queryKey: queryKeys.payments.list(directionId, debouncedSearch),
       queryFn: ({ pageParam }) =>
-        fetchPaymentsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
+        fetchPaymentsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE, {
+          directionId: directionId ?? undefined,
+          search: debouncedSearch || undefined,
+        }),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
 
   const { data: summary, refetch: refetchSummary } = useQuery({
     queryKey: queryKeys.payments.summary(),
     queryFn: fetchPaymentsSummaryAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
 
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchSummary();
-    }, [refetch, refetchSummary]),
-  );
-
   const allPayments = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
-
-  const filtered = useMemo(() => {
-    let result = allPayments;
-    const directionId = PAYMENT_DIRECTION_TAB_ID_MAP[activeTab];
-    if (directionId !== null) {
-      result = result.filter((p) => p.paymentDirectionId === directionId);
-    }
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (p) =>
-          p.partyClientName.toLowerCase().includes(q) ||
-          p.allocatedBillNos.toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [allPayments, activeTab, search]);
 
   const totalReceived = summary?.totalReceived ?? 0;
   const totalPaid = summary?.totalPaid ?? 0;
@@ -93,10 +77,9 @@ export const usePaymentList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.PAYMENT_DETAIL, { paymentId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onRecordPayment = useCallback(() => {
@@ -108,13 +91,13 @@ export const usePaymentList = () => {
   }, [downloadPdf]);
 
   return {
-    payments: filtered,
+    payments: allPayments,
     totalCount,
     totalReceived,
     totalPaid,
     search,
     activeTab,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onTabChange: setActiveTab,

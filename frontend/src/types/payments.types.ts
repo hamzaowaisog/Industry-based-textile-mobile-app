@@ -1,3 +1,5 @@
+import type { FormikErrors, FormikTouched } from 'formik';
+
 import type { PaymentAllocationDto } from '@api/models';
 
 export type PaymentDirectionTab = 'all' | 'received' | 'paid';
@@ -75,18 +77,21 @@ export type EditPaymentFormValues = {
 };
 
 export type PaymentStore = {
-  currentPayment: PaymentDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchPaymentDetail: (paymentId: number) => Promise<void>;
-  createPayment: (values: RecordPaymentFormValues) => Promise<{ success: boolean; error?: string; paymentId?: number }>;
-  updatePayment: (paymentId: number, values: EditPaymentFormValues) => Promise<{ success: boolean; error?: string }>;
-  reversePayment: (paymentId: number, notes?: string) => Promise<{ success: boolean; error?: string }>;
+  createPayment: (
+    values: RecordPaymentFormValues,
+  ) => Promise<{ success: boolean; error?: string; paymentId?: number }>;
+  updatePayment: (
+    paymentId: number,
+    values: EditPaymentFormValues,
+  ) => Promise<{ success: boolean; error?: string }>;
+  reversePayment: (
+    paymentId: number,
+    notes?: string,
+  ) => Promise<{ success: boolean; error?: string }>;
   deletePayment: (paymentId: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentPayment: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type PaymentListComponentProps = {
@@ -137,8 +142,8 @@ export type RecordPaymentComponentProps = {
   balanceHelper: string | null;
   overpayHelper: string | null;
   values: RecordPaymentFormValues;
-  errors: Partial<Record<keyof RecordPaymentFormValues, string>>;
-  touched: Partial<Record<keyof RecordPaymentFormValues, boolean>>;
+  errors: FormikErrors<RecordPaymentFormValues>;
+  touched: FormikTouched<RecordPaymentFormValues>;
   transModes: { id: number; name: string }[];
   clientItems: { id: number; name: string }[];
   clientPickerVisible: boolean;

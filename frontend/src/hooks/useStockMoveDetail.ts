@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAuthStore } from '@stores/authStore';
 import { useStockMovementStore } from '@stores/stockMovementStore';
@@ -13,21 +14,20 @@ import { showSuccess } from '@utils/toast';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { stockMovementDetailQuery } from '../core/detailQueries';
 import type { StockStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useStockMoveDetail = (movementId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<StockStackParamList>>();
   const { roleId } = useAuthStore();
-  const {
-    currentMovement,
-    detailLoading,
-    submitting,
-    fetchMovementDetail,
-    deleteMovement,
-    clearCurrentMovement,
-    prepareDetailLoad,
-  } = useStockMovementStore();
+  const { submitting, deleteMovement } = useStockMovementStore();
+  const isFocused = useRefreshOnFocus(stockMovementDetailQuery(movementId).queryKey);
+  const { data: currentMovement = null, isLoading: detailLoading } = useQuery({
+    ...stockMovementDetailQuery(movementId),
+    subscribed: isFocused,
+  });
 
   const isManualMovement =
     currentMovement?.movementSourceId === AppConstants.MOVEMENT_SOURCE.MANUAL;
@@ -37,15 +37,9 @@ export const useStockMoveDetail = (movementId: number) => {
   const canDelete = isManualMovement && roleId === AppConstants.ROLES.ADMIN;
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
 
-  const load = useCallback(() => {
-    prepareDetailLoad();
-    void fetchMovementDetail(movementId);
-  }, [movementId, fetchMovementDetail, prepareDetailLoad]);
-
   const onBack = useCallback(() => {
-    clearCurrentMovement();
     navigation.goBack();
-  }, [navigation, clearCurrentMovement]);
+  }, [navigation]);
 
   const onEdit = useCallback(
     (id: number) => {
@@ -91,7 +85,6 @@ export const useStockMoveDetail = (movementId: number) => {
     submitting,
     canUpdate,
     canDelete,
-    load,
     onBack,
     onEdit,
     onDelete,

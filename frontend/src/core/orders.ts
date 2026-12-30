@@ -9,6 +9,7 @@ import {
 import type {
   OrderCreateViewModel,
   OrderDtoPagedList,
+  OrderGetAllOrdersPaginatedParams,
   OrderLinesUpdateViewModel,
   OrderUpdateViewModel,
 } from '@api/models';
@@ -27,9 +28,10 @@ import type {
 export const fetchOrdersPageAsync = async (
   page: number,
   pageSize: number,
+  filters: Omit<OrderGetAllOrdersPaginatedParams, 'page' | 'pageSize'> = {},
 ): Promise<{ items: OrderRow[]; hasNextPage: boolean; totalCount: number }> => {
   try {
-    const res = await orderGetAllOrdersPaginated({ page, pageSize });
+    const res = await orderGetAllOrdersPaginated({ page, pageSize, ...filters });
     const r = parseApiResponse<OrderDtoPagedList>(res, '');
     if (!r.success || !r.data) return { items: [], hasNextPage: false, totalCount: 0 };
     return {

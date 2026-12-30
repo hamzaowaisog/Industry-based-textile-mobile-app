@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
 import { useExpenseStore } from '@stores/expenseStore';
@@ -15,6 +16,7 @@ import { editExpenseValidationSchema } from '@utils/validation/expenseValidation
 
 import { AppConstants } from '@constants/appConstants';
 
+import { expenseDetailQuery } from '../core/detailQueries';
 import type { EditExpenseFormValues } from '../types/expenses.types';
 import type { EditExpenseScreenProps, ExpenseStackParamList } from '../types/navigation.types';
 
@@ -30,8 +32,10 @@ export const useEditExpense = () => {
   const route = useRoute<EditExpenseScreenProps['route']>();
   const { expenseId } = route.params;
 
-  const { currentExpense, detailLoading, updateExpense, fetchExpenseDetail, prepareDetailLoad } =
-    useExpenseStore();
+  const { updateExpense } = useExpenseStore();
+  const { data: currentExpense = null, isLoading: detailLoading } = useQuery(
+    expenseDetailQuery(expenseId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const transModes = getList(AppConstants.META.TRANS_MODES).map((m) => ({
@@ -59,11 +63,6 @@ export const useEditExpense = () => {
   });
 
   const { resetForm } = formik;
-
-  useEffect(() => {
-    prepareDetailLoad();
-    void fetchExpenseDetail(expenseId);
-  }, [expenseId, fetchExpenseDetail, prepareDetailLoad]);
 
   useEffect(() => {
     if (!currentExpense) return;

@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 import { useTranslation } from 'react-i18next';
 
@@ -15,6 +16,7 @@ import { clientValidationSchema } from '@utils/validation/clientValidation';
 
 import { AppConstants } from '@constants/appConstants';
 
+import { clientDetailQuery } from '../core/detailQueries';
 import type { ClientFormValues } from '../types/clients.types';
 import type { ClientStackParamList } from '../types/navigation.types';
 
@@ -35,7 +37,12 @@ export const useClientForm = () => {
   const clientId = route.params?.clientId;
   const isEdit = !!clientId;
 
-  const { currentClient, submitting, createClient, updateClient } = useClientStore();
+  const { submitting, createClient, updateClient } = useClientStore();
+  // Usually already cached by the detail screen; fetched here when opened directly.
+  const { data: currentClient } = useQuery({
+    ...clientDetailQuery(clientId ?? 0),
+    enabled: isEdit,
+  });
   const clientTypes = useMetaStore((s) => s.getList)(AppConstants.META.CLIENT_TYPES).map((ct) => ({
     id: ct.id ?? 0,
     name: ct.name ?? '',

@@ -23,7 +23,9 @@ public sealed class EmailSenderService : IEmailSender
         message.Subject = subject;
         message.Body = new BodyBuilder { HtmlBody = htmlMessage }.ToMessageBody();
 
-        using var client = new SmtpClient();
+        // MailKit's default timeout is 2 min, which holds register/reset requests open that long.
+        // No retry on purpose: a send that timed out may still have been delivered.
+        using var client = new SmtpClient { Timeout = 15_000 };
         try
         {
             client.CheckCertificateRevocation = _smtp.CheckCertificateRevocation;

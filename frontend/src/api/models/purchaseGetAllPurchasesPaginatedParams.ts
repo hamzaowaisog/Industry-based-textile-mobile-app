@@ -9,4 +9,6 @@
 export type PurchaseGetAllPurchasesPaginatedParams = {
 page?: number;
 pageSize?: number;
+statusId?: number;
+search?: string;
 };

@@ -9,6 +9,7 @@ import {
 import type {
   PurchaseCreateViewModel,
   PurchaseDtoPagedList,
+  PurchaseGetAllPurchasesPaginatedParams,
   PurchaseLinesUpdateViewModel,
   PurchaseUpdateViewModel,
 } from '@api/models';
@@ -27,9 +28,10 @@ import type {
 export const fetchPurchasesPageAsync = async (
   page: number,
   pageSize: number,
+  filters: Omit<PurchaseGetAllPurchasesPaginatedParams, 'page' | 'pageSize'> = {},
 ): Promise<{ items: PurchaseRow[]; hasNextPage: boolean; totalCount: number }> => {
   try {
-    const res = await purchaseGetAllPurchasesPaginated({ page, pageSize });
+    const res = await purchaseGetAllPurchasesPaginated({ page, pageSize, ...filters });
     const r = parseApiResponse<PurchaseDtoPagedList>(res, '');
     if (!r.success || !r.data) return { items: [], hasNextPage: false, totalCount: 0 };
     return {

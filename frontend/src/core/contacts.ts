@@ -4,6 +4,8 @@ import Contacts from 'react-native-contacts';
 
 import i18n from '@utils/i18n';
 
+import { AppConstants } from '@constants/appConstants';
+
 import type { ContactPickItem } from '../types/contacts.types';
 
 export const normalizePhoneNumber = (raw: string): string => {
@@ -24,9 +26,11 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 };
 
+const yieldToJs = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
 export const requestContactsPermission = async (): Promise<'granted' | 'denied'> => {
   try {
-    if (Platform.OS === 'android') {
+    if (Platform.OS === AppConstants.PLATFORM.OS.ANDROID) {
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.READ_CONTACTS,
         {
@@ -57,24 +61,32 @@ const buildDisplayName = (c: Partial<Contacts.Contact>): string => {
   return (c.company ?? '').trim();
 };
 
-export const fetchAllContactsWithPhones = async (): Promise<ContactPickItem[]> => {
-  const data = await Contacts.getAll();
+const appendContactPhones = (c: Contacts.Contact, items: ContactPickItem[]): void => {
+  const displayName = buildDisplayName(c);
+  if (!displayName) return;
+  const phones = c.phoneNumbers ?? [];
+  for (const p of phones) {
+    const phone = normalizePhoneNumber(p.number ?? '');
+    if (!phone) continue;
+    const label = (p.label ?? '').trim();
+    items.push({
+      id: `${c.recordID}-${phone}`,
+      displayName,
+      phone,
+      phoneLabel: label ? label.charAt(0).toUpperCase() + label.slice(1) : undefined,
+    });
+  }
+};
 
+export const fetchAllContactsWithPhones = async (): Promise<ContactPickItem[]> => {
+  const data = await Contacts.getAllWithoutPhotos();
   const items: ContactPickItem[] = [];
-  for (const c of data) {
-    const displayName = buildDisplayName(c);
-    if (!displayName) continue;
-    const phones = c.phoneNumbers ?? [];
-    for (const p of phones) {
-      const phone = normalizePhoneNumber(p.number ?? '');
-      if (!phone) continue;
-      const label = (p.label ?? '').trim();
-      items.push({
-        id: `${c.recordID}-${phone}`,
-        displayName,
-        phone,
-        phoneLabel: label ? label.charAt(0).toUpperCase() + label.slice(1) : undefined,
-      });
+  const chunk = AppConstants.CONTACT_PICKER.MAP_CHUNK_SIZE;
+
+  for (let i = 0; i < data.length; i++) {
+    appendContactPhones(data[i], items);
+    if (i > 0 && i % chunk === 0) {
+      await yieldToJs();
     }
   }
 

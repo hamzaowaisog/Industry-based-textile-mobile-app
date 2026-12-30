@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -12,33 +12,28 @@ import { fetchSummaryTotalsAsync } from '../core/report';
 import type { ReportStackParamList } from '../types/navigation.types';
 import { buildSummaryTrends } from '../utils/helpers/reportsContent';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useSummaryReport = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ReportStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.reports.all);
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
   const {
     data: totals,
-    isFetching,
+    isLoading,
     refetch,
   } = useQuery({
     queryKey: queryKeys.reports.summary(),
     queryFn: fetchSummaryTotalsAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
 
   const { data: expenseBreakdown, refetch: refetchExpenseBreakdown } = useQuery({
     queryKey: queryKeys.reports.summaryExpenseBreakdown(),
     queryFn: fetchExpenseCategoryBreakdownAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchExpenseBreakdown();
-    }, [refetch, refetchExpenseBreakdown]),
-  );
 
   const onBack = useCallback(() => navigation.goBack(), [navigation]);
 
@@ -55,7 +50,7 @@ export const useSummaryReport = () => {
     totals: totals ?? null,
     expenseCategories: expenseBreakdown?.categories ?? [],
     trends,
-    loading: isFetching,
+    loading: isLoading,
     onBack,
     onPdfPress,
     isPdfDownloading,

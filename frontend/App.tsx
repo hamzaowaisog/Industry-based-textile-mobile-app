@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import { useNotificationStore } from '@stores/notificationStore';
 import { RootNavigator } from '@navigation/RootNavigator';
 
 import { AppBanner } from '@components/common/AppBanner';
+import { AppErrorBoundary } from '@components/common/AppErrorBoundary';
 import { AppPermissionModal } from '@components/common/AppPermissionModal';
 import { toastConfig } from '@components/common/AppToast';
 
@@ -32,7 +34,10 @@ import { getNotificationIcon } from '@utils/helpers/notificationMappers';
 
 import { colors } from '@theme/colors';
 
+import { AppConstants } from '@constants/appConstants';
 import { BellIcon } from '@constants/svgAssets';
+
+import { ensurePushChannel } from './src/core/pushChannel';
 
 enableScreens();
 
@@ -43,7 +48,7 @@ const AppInner = () => {
   const banner = useNotificationStore((s) => s.banner);
   const { hideBanner, decrementUnread, hydrate: hydrateNotifications } = useNotificationStore();
 
-  const { hasBeenPrompted, registerForPush, declineNotifications, hydratePromptedFlag } =
+  const { hasBeenPrompted, promptHydrated, registerForPush, declineNotifications, hydratePromptedFlag } =
     useDeviceStore();
 
   const fetchMeta = useMetaStore((s) => s.fetchMeta);
@@ -84,7 +89,7 @@ const AppInner = () => {
       />
       {isAuthenticated && (
         <AppPermissionModal
-          visible={!hasBeenPrompted}
+          visible={promptHydrated && !hasBeenPrompted}
           Icon={BellIcon}
           title={t('notifications.permissionTitle')}
           body={t('notifications.permissionBody')}
@@ -110,12 +115,24 @@ export default function App() {
     })();
   }, [hydrate]);
 
+  useEffect(() => {
+    if (Platform.OS === AppConstants.PLATFORM.OS.ANDROID) {
+      void ensurePushChannel();
+    }
+  }, []);
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardProvider>
         <SafeAreaProvider>
           <QueryClientProvider client={queryClient}>
-            <BottomSheetModalProvider>{hydrated && <AppInner />}</BottomSheetModalProvider>
+            <BottomSheetModalProvider>
+              {hydrated && (
+                <AppErrorBoundary>
+                  <AppInner />
+                </AppErrorBoundary>
+              )}
+</BottomSheetModalProvider>
           </QueryClientProvider>
         </SafeAreaProvider>
       </KeyboardProvider>

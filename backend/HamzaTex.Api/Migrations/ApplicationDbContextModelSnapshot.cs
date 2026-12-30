@@ -701,12 +701,17 @@ namespace HamzaTex.Api.Migrations
                         .HasColumnType("int")
                         .HasColumnName("user_id");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("orders_pkey");
 
                     b.HasIndex(new[] { "ClientId", "OrderDate" }, "IX_orders_client_date");
-
-                    b.HasIndex(new[] { "ClientId" }, "IX_orders_client_id");
 
                     b.HasIndex(new[] { "OrderDate" }, "IX_orders_order_date");
 
@@ -714,7 +719,7 @@ namespace HamzaTex.Api.Migrations
 
                     b.HasIndex(new[] { "StatusId", "OrderDate" }, "IX_orders_status_date");
 
-                    b.HasIndex(new[] { "StatusId" }, "IX_orders_status_id");
+                    b.HasIndex(new[] { "UserId", "OrderDate" }, "IX_orders_user_date");
 
                     b.ToTable("orders", (string)null);
                 });
@@ -890,6 +895,13 @@ namespace HamzaTex.Api.Migrations
                         .HasColumnType("int")
                         .HasColumnName("user_id");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("payments_pkey");
 
@@ -901,15 +913,13 @@ namespace HamzaTex.Api.Migrations
 
                     b.HasIndex("TransactionId");
 
+                    b.HasIndex(new[] { "PaymentDirectionId", "IsReversed", "OriginalPaymentId", "PartyClientId", "Amount" }, "IX_payments_balance");
+
                     b.HasIndex(new[] { "PartyClientId", "PaymentDate" }, "IX_payments_client_date");
 
                     b.HasIndex(new[] { "IsReversed" }, "IX_payments_is_reversed");
 
-                    b.HasIndex(new[] { "PartyClientId" }, "IX_payments_party_client_id");
-
                     b.HasIndex(new[] { "PaymentDate" }, "IX_payments_payment_date");
-
-                    b.HasIndex(new[] { "PaymentDirectionId" }, "IX_payments_payment_direction_id");
 
                     b.HasIndex(new[] { "TransModeId" }, "IX_payments_trans_mode_id");
 
@@ -1113,6 +1123,13 @@ namespace HamzaTex.Api.Migrations
                         .HasColumnType("int")
                         .HasColumnName("unit_id");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("products_pkey");
 
@@ -1200,6 +1217,13 @@ namespace HamzaTex.Api.Migrations
                         .HasColumnType("int")
                         .HasColumnName("user_id");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("purchases_pkey");
 
@@ -1211,7 +1235,7 @@ namespace HamzaTex.Api.Migrations
 
                     b.HasIndex(new[] { "SupplierId", "PurchaseDate" }, "IX_purchases_supplier_date");
 
-                    b.HasIndex(new[] { "SupplierId" }, "IX_purchases_supplier_id");
+                    b.HasIndex(new[] { "UserId", "PurchaseDate" }, "IX_purchases_user_date");
 
                     b.ToTable("purchases", (string)null);
                 });
@@ -1580,9 +1604,9 @@ namespace HamzaTex.Api.Migrations
                     b.HasKey("Id")
                         .HasName("transactions_pkey");
 
-                    b.HasIndex(new[] { "ClientId", "TransDate" }, "IX_transactions_client_date");
+                    b.HasIndex(new[] { "TransCategoryId", "ClientId", "Amount" }, "IX_transactions_category_client_amount");
 
-                    b.HasIndex(new[] { "ClientId" }, "IX_transactions_client_id");
+                    b.HasIndex(new[] { "ClientId", "TransDate" }, "IX_transactions_client_date");
 
                     b.HasIndex(new[] { "InvoiceId" }, "IX_transactions_invoice_id");
 
@@ -1592,19 +1616,13 @@ namespace HamzaTex.Api.Migrations
 
                     b.HasIndex(new[] { "PurchaseId" }, "IX_transactions_purchase_id");
 
-                    b.HasIndex(new[] { "TransCategoryId" }, "IX_transactions_trans_category_id");
-
                     b.HasIndex(new[] { "TransDate" }, "IX_transactions_trans_date");
 
                     b.HasIndex(new[] { "TransModeId" }, "IX_transactions_trans_mode_id");
 
-                    b.HasIndex(new[] { "TransTypeId" }, "IX_transactions_trans_type_id");
-
                     b.HasIndex(new[] { "TransTypeId", "TransDate" }, "IX_transactions_type_date");
 
                     b.HasIndex(new[] { "UserId", "TransDate" }, "IX_transactions_user_date");
-
-                    b.HasIndex(new[] { "UserId" }, "IX_transactions_user_id");
 
                     b.ToTable("transactions", (string)null);
                 });

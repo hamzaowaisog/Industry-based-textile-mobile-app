@@ -25,7 +25,7 @@ public class CreateExpenseDto
     public int ExpenseTypeId { get; set; }
     public decimal Amount { get; set; }
     public int TransModeId { get; set; }
-    /// <summary>Optional. If omitted, TransCategoryId is auto-derived from ExpenseTypeId (Office=1→Cat3, Home=2→Cat4). Required for custom expense types.</summary>
+    /// <summary>Optional. If omitted, TransCategoryId is auto-derived from ExpenseTypeId for seeded types (1→3 … 8→15). Custom types match by name or default to General Expenses (10).</summary>
     public int? TransCategoryId { get; set; }
     public DateOnly ExpenseDate { get; set; }
     public string? ExpenseDateHijri { get; set; }

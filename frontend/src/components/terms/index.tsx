@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ArrowLeftIcon } from '@constants/svgAssets';
 import { colors } from '@theme/colors';
-import { TermsComponentProps } from '@types/terms.types';
+import type { TermsComponentProps } from '../../types/terms.types';
 
 import { styles } from './styles';
 

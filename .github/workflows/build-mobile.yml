@@ -27,7 +27,12 @@ jobs:
           VERSION=$(echo "$TAG" | sed 's/^v\([^-]*\)-.*/\1/')
           ENV=$(echo "$TAG" | sed 's/^v[^-]*-\([^-]*\)-.*/\1/')
           BUILD=$(echo "$TAG" | sed 's/.*-//')
-          NOTES=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG")
+          # Sanitize release notes — wzieba/Firebase-Distribution-Github-Action
+          # forwards the value into the Firebase CLI without escaping, so a
+          # leading "- " on any line gets parsed as a CLI flag (e.g. "- Frontend"
+          # becomes "-F" → "unknown option '-F'"). Convert leading dashes to a
+          # bullet character so the user can keep writing dash-bullets in tags.
+          NOTES=$(git for-each-ref --format='%(contents)' "refs/tags/$TAG" | sed 's/^[-]/•/')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "env=$ENV"         >> $GITHUB_OUTPUT
           echo "build=$BUILD"     >> $GITHUB_OUTPUT

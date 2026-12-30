@@ -2,10 +2,9 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { Alert } from 'react-native';
 
-import { useFocusEffect } from '@react-navigation/native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
 import { buildChartData, computeTrendPct } from '@utils/helpers/productMappers';
 import i18n from '@utils/i18n';
@@ -21,40 +20,31 @@ import {
 } from '../core/products';
 import type { ProductStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useProductDetail = (productId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<ProductStackParamList>>();
-  const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
+  const isFocused = useRefreshOnFocus(queryKeys.products.detail(productId));
 
   const {
     data: product,
-    isFetching: productFetching,
+    isLoading: productLoading,
     refetch: refetchProduct,
   } = useQuery({
     queryKey: queryKeys.products.detail(productId),
     queryFn: () => fetchProductDetailAsync(productId),
     enabled: !!productId,
-    staleTime: 0,
+    subscribed: isFocused,
   });
 
-  const {
-    data: movements = [],
-    isFetching: movementsFetching,
-    refetch: refetchMovements,
-  } = useQuery({
+  const { data: movements = [], isLoading: movementsLoading } = useQuery({
     queryKey: queryKeys.products.movements(productId),
     queryFn: () => fetchProductMovementsAsync(productId),
     enabled: !!productId,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void Promise.all([refetchProduct(), refetchMovements()]);
-    }, [refetchProduct, refetchMovements]),
-  );
 
   const chartData = useMemo(
     () => (product ? buildChartData(movements, product.stock) : []),
@@ -71,7 +61,7 @@ export const useProductDetail = (productId: number) => {
     [movements],
   );
 
-  const loading = productFetching || movementsFetching;
+  const loading = productLoading || movementsLoading;
 
   const onBack = useCallback(() => {
     navigation.goBack();
@@ -100,7 +90,6 @@ export const useProductDetail = (productId: number) => {
             const result = await deleteProductAsync(productId);
             setSubmitting(false);
             if (result.success) {
-              void queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
               showSuccess(i18n.t('products.deleteSuccess'), '');
               navigation.goBack();
             } else {
@@ -110,7 +99,7 @@ export const useProductDetail = (productId: number) => {
         },
       ],
     );
-  }, [product, productId, navigation, queryClient]);
+  }, [product, productId, navigation]);
 
   const onDossierPdfPress = useCallback(() => {
     void downloadPdf(
@@ -120,7 +109,7 @@ export const useProductDetail = (productId: number) => {
   }, [downloadPdf, productId]);
 
   return {
-    product: loading ? null : (product ?? null),
+    product: product ?? null,
     movements: recentMovements,
     chartData,
     trendPct,

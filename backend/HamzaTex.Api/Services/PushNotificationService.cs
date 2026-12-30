@@ -112,6 +112,11 @@ public class PushNotificationService : IPushNotificationService
                 {
                     ChannelId = "hamzatex",
                     DefaultSound = true,
+                    // FCM falls back to the manifest default (and then the launcher icon) when
+                    // the installed app has no matching drawable, so this is safe for devices
+                    // still running an older build without ic_stat_notify.
+                    Icon = "ic_stat_notify",
+                    Color = "#1A56DB",
                 },
             },
             Apns = new ApnsConfig
@@ -216,6 +221,11 @@ public class PushNotificationService : IPushNotificationService
                 {
                     ChannelId = "hamzatex",
                     DefaultSound = true,
+                    // FCM falls back to the manifest default (and then the launcher icon) when
+                    // the installed app has no matching drawable, so this is safe for devices
+                    // still running an older build without ic_stat_notify.
+                    Icon = "ic_stat_notify",
+                    Color = "#1A56DB",
                 },
             },
             Apns = new ApnsConfig

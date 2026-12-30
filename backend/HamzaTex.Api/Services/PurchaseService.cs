@@ -18,10 +18,8 @@ public interface IPurchaseService
     Task<Response<PurchaseDto>> GetByIdAsync(int id, int userId, bool isAdmin);
     /// <summary>Get all purchases (unpaginated). Admin sees all; non-admins see only their own. Used for PDF export.</summary>
     Task<Response<List<PurchaseDto>>> GetAllAsync(int userId, bool isAdmin);
-    /// <summary>Get paginated purchases. Admin sees all; non-admins see only their own purchases.</summary>
-    Task<Response<PagedList<PurchaseDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin);
-    /// <summary>Filter purchases by supplierId, statusId, date range, and/or a free-text search matching BillNo or supplier name.</summary>
-    Task<Response<List<PurchaseDto>>> GetFilteredAsync(int? supplierId, int? statusId, DateOnly? dateFrom, DateOnly? dateTo, string? search, int userId, bool isAdmin);
+    /// <summary>Get paginated purchases, optionally filtered by status and a search on BillNo or supplier name (applied before paging). Admin sees all; non-admins see only their own purchases.</summary>
+    Task<Response<PagedList<PurchaseDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? statusId = null, string? search = null);
     /// <summary>Update purchase header and handle status transitions (Received → stock+ledger, Cancelled → reversal).</summary>
     Task<Response<PurchaseDto>> UpdateByIdAsync(int id, UpdatePurchaseDto model, int userId, bool isAdmin);
     /// <summary>Replace all lines on a Pending or InProgress purchase. Syncs the linked Draft invoice. Blocked for Received/Cancelled purchases.</summary>
@@ -79,7 +77,7 @@ public class PurchaseService : IPurchaseService
         if (missingProductId != default)
             return Response<PurchaseDto>.ErrorResponse("Not found", $"Product with ID {missingProductId} does not exist.");
 
-        var hijriOffset = (await _dbContext.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _dbContext.GetHijriOffsetAsync();
         var purchaseDateHijri = string.IsNullOrWhiteSpace(model.PurchaseDateHijri)
             ? HijriDateHelper.ToHijriString(model.PurchaseDate, hijriOffset)
             : model.PurchaseDateHijri;
@@ -122,20 +120,20 @@ public class PurchaseService : IPurchaseService
             await transaction.CommitAsync();
 
             var saved = await LoadPurchaseWithIncludes(purchase.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "purchase_created",
                 Title = "New Purchase",
                 Body = $"Purchase #{purchase.Id} created from {supplier.Name ?? "Supplier"}",
                 EntityId = purchase.Id
-            }); } catch { }
+            });
             return Response<PurchaseDto>.SuccessResponse(ToDto(saved!), "Purchase created successfully.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<PurchaseDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -153,54 +151,56 @@ public class PurchaseService : IPurchaseService
 
     public async Task<Response<List<PurchaseDto>>> GetAllAsync(int userId, bool isAdmin)
     {
-        var query = PurchaseQueryWithIncludes().AsNoTracking();
-        if (!isAdmin)
-            query = query.Where(p => p.UserId == userId);
-
-        var purchases = await query.OrderByDescending(p => p.PurchaseDate).ToListAsync();
-
-        return Response<List<PurchaseDto>>.SuccessResponse(purchases.Select(p => ToDto(p)).ToList(), "Purchases fetched successfully.");
+        var purchases = await ListQuery(userId, isAdmin).ToListAsync();
+        purchases.ForEach(d => WithDerivedFields(d));
+        return Response<List<PurchaseDto>>.SuccessResponse(purchases, "Purchases fetched successfully.");
     }
 
-    public async Task<Response<PagedList<PurchaseDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin)
+    public async Task<Response<PagedList<PurchaseDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? statusId = null, string? search = null)
     {
-        var query = PurchaseQueryWithIncludes().AsNoTracking();
-        if (!isAdmin)
-            query = query.Where(p => p.UserId == userId);
-
-        query = query.OrderByDescending(p => p.PurchaseDate);
-        var paged = await PagedList<Purchase>.CreateAsync(query, page, pageSize);
-        var pagedList = new PagedList<PurchaseDto>(paged.Items.Select(p => ToDto(p)).ToList(), paged.Page, paged.PageSize, paged.TotalCount);
-        return Response<PagedList<PurchaseDto>>.SuccessResponse(pagedList, "Purchases fetched successfully.");
+        var paged = await PagedList<PurchaseDto>.CreateAsync(ListQuery(userId, isAdmin, statusId, search), page, pageSize);
+        paged.Items.ForEach(d => WithDerivedFields(d));
+        return Response<PagedList<PurchaseDto>>.SuccessResponse(paged, "Purchases fetched successfully.");
     }
 
-    public async Task<Response<List<PurchaseDto>>> GetFilteredAsync(
-        int? supplierId, int? statusId, DateOnly? dateFrom, DateOnly? dateTo, string? search, int userId, bool isAdmin)
+    /// <summary>
+    /// List rows with Total / AmountPaid summed in SQL — one query, no line/allocation graph loaded.
+    /// PurchaseLines stays empty; callers that need lines fetch the purchase by id.
+    /// </summary>
+    private IQueryable<PurchaseDto> ListQuery(int userId, bool isAdmin, int? statusId = null, string? search = null)
     {
-        var query = PurchaseQueryWithIncludes().AsNoTracking();
-
+        var query = _dbContext.Purchases.AsNoTracking();
         if (!isAdmin)
             query = query.Where(p => p.UserId == userId);
-
-        if (supplierId.HasValue)
-            query = query.Where(p => p.SupplierId == supplierId.Value);
-
         if (statusId.HasValue)
             query = query.Where(p => p.StatusId == statusId.Value);
-
-        if (dateFrom.HasValue)
-            query = query.Where(p => p.PurchaseDate >= dateFrom.Value);
-
-        if (dateTo.HasValue)
-            query = query.Where(p => p.PurchaseDate <= dateTo.Value);
-
         if (!string.IsNullOrWhiteSpace(search))
-            query = query.Where(p =>
-                (p.BillNo != null && p.BillNo.Contains(search)) ||
-                (p.Supplier != null && p.Supplier.Name.Contains(search)));
+        {
+            var term = search.Trim();
+            query = query.Where(p => (p.BillNo != null && p.BillNo.Contains(term)) || p.Supplier!.Name.Contains(term));
+        }
 
-        var purchases = await query.OrderByDescending(p => p.PurchaseDate).ToListAsync();
-        return Response<List<PurchaseDto>>.SuccessResponse(purchases.Select(p => ToDto(p)).ToList(), "Filtered purchases fetched successfully.");
+        return query
+            .OrderByDescending(p => p.PurchaseDate).ThenByDescending(p => p.Id)
+            .Select(p => new PurchaseDto
+            {
+                Id = p.Id,
+                SupplierId = p.SupplierId ?? 0,
+                SupplierName = p.Supplier!.Name,
+                StatusId = p.StatusId ?? 0,
+                StatusName = p.Status!.Name,
+                PaymentTypeId = p.PaymentTypeId ?? 0,
+                PaymentTypeName = p.PaymentType!.Name,
+                PurchaseDate = p.PurchaseDate,
+                PurchaseDateHijri = p.PurchaseDateHijri,
+                Notes = p.Notes,
+                BillNo = p.BillNo,
+                CreatedAt = p.CreatedAt,
+                Total = p.PurchaseLines.Sum(l => l.Qty * l.UnitCost),
+                AmountPaid = p.PaymentAllocations
+                    .Where(a => !a.Payment.IsReversed)
+                    .Sum(a => a.AllocatedAmount),
+            });
     }
 
     public async Task<Response<PurchaseDto>> UpdateByIdAsync(int id, UpdatePurchaseDto model, int userId, bool isAdmin)
@@ -259,14 +259,14 @@ public class PurchaseService : IPurchaseService
         if (oldStatusId != model.StatusId)
         {
             var statusName = updated?.Status?.Name ?? model.StatusId.ToString();
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "purchase_status_updated",
                 Title = "Purchase Status Updated",
                 Body = $"Purchase #{id} status changed to {statusName}",
                 EntityId = id
-            }); } catch { }
+            });
         }
         return Response<PurchaseDto>.SuccessResponse(ToDto(updated!), "Purchase updated successfully.");
     }
@@ -299,6 +299,7 @@ public class PurchaseService : IPurchaseService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         try
         {
+            purchase.Version++; // line edits don't touch the purchase row, so bump it: rejects this edit if it was just received, and vice versa
             _dbContext.PurchaseLines.RemoveRange(purchase.PurchaseLines);
             purchase.PurchaseLines.Clear();
 
@@ -347,10 +348,10 @@ public class PurchaseService : IPurchaseService
             var reloaded = await LoadPurchaseWithIncludes(id);
             return Response<PurchaseDto>.SuccessResponse(ToDto(reloaded!), "Purchase lines updated successfully.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<PurchaseDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -388,6 +389,8 @@ public class PurchaseService : IPurchaseService
                 return Response<PurchaseDto>.ErrorResponse("Validation failed", "Ledger already posted for this purchase.");
             }
 
+            await _dbContext.LockClientsAsync(purchase.SupplierId);
+
             // Update header
             purchase.StatusId = StatusReceived;
             purchase.PaymentTypeId = model.PaymentTypeId;
@@ -398,7 +401,7 @@ public class PurchaseService : IPurchaseService
             await _dbContext.SaveChangesAsync();
 
             // Stock In per line via IStockMovementsService
-            foreach (var line in purchase.PurchaseLines)
+            foreach (var line in purchase.PurchaseLines.OrderBy(l => l.ProductId)) // fixed lock order prevents deadlocks
             {
                 if (line.ProductId is null) continue;
 
@@ -447,20 +450,20 @@ public class PurchaseService : IPurchaseService
             await _paymentService.ApplyUnallocatedCreditAsync(purchase.SupplierId ?? 0, null, purchase.Id);
 
             var reloaded = await LoadPurchaseWithIncludes(purchase.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "purchase_received",
                 Title = "Purchase Received",
                 Body = $"Purchase #{purchase.Id} from {purchase.Supplier?.Name ?? "Supplier"} received",
                 EntityId = purchase.Id
-            }); } catch { }
+            });
             return Response<PurchaseDto>.SuccessResponse(ToDto(reloaded!), "Purchase received. Stock and ledger updated.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<PurchaseDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -471,6 +474,8 @@ public class PurchaseService : IPurchaseService
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         try
         {
+            await _dbContext.LockClientsAsync(purchase.SupplierId);
+
             purchase.StatusId = StatusCancelled;
             await _dbContext.SaveChangesAsync();
 
@@ -497,7 +502,7 @@ public class PurchaseService : IPurchaseService
                     }
                 }
 
-                foreach (var line in purchase.PurchaseLines)
+                foreach (var line in purchase.PurchaseLines.OrderBy(l => l.ProductId)) // fixed lock order prevents deadlocks
                 {
                     if (line.ProductId is null) continue;
 
@@ -524,7 +529,7 @@ public class PurchaseService : IPurchaseService
                 var purchaseTotal = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
                 var transMode = MapPaymentTypeToTransMode(purchase.PaymentTypeId ?? 1);
                 var reversalDate = DateOnly.FromDateTime(DateTime.UtcNow);
-                var reversalHijriOffset = (await _dbContext.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+                var reversalHijriOffset = await _dbContext.GetHijriOffsetAsync();
 
                 var reversalTxn = new Transaction
                 {
@@ -558,23 +563,23 @@ public class PurchaseService : IPurchaseService
             await _invoiceService.CancelByOrderOrPurchaseAsync(null, purchase.Id);
 
             var reloaded = await LoadPurchaseWithIncludes(purchase.Id);
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "purchase_cancelled",
                 Title = "Purchase Cancelled",
                 Body = $"Purchase #{purchase.Id} has been cancelled",
                 EntityId = purchase.Id
-            }); } catch { }
+            });
             var message = previousStatusId == StatusReceived
                 ? "Purchase cancelled. Stock and ledger reversed."
                 : "Purchase cancelled.";
             return Response<PurchaseDto>.SuccessResponse(ToDto(reloaded!), message);
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<PurchaseDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -600,15 +605,18 @@ public class PurchaseService : IPurchaseService
     private async Task<Purchase?> LoadPurchaseWithIncludes(int purchaseId) =>
         await PurchaseQueryWithIncludes().FirstOrDefaultAsync(p => p.Id == purchaseId);
 
-    private static PurchaseDto ToDto(Purchase purchase)
+    /// <summary>Fills Payable, PaymentStatus and the Hijri display string from Total / AmountPaid.</summary>
+    private static PurchaseDto WithDerivedFields(PurchaseDto dto)
     {
-        var total = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost);
-        var amountPaid = purchase.PaymentAllocations
-            .Where(a => a.Payment != null && !a.Payment.IsReversed)
-            .Sum(a => a.AllocatedAmount);
-        var outstanding = total - amountPaid;
-        var paymentStatus = outstanding <= 0 ? "FullyPaid" : amountPaid > 0 ? "PartiallyPaid" : "Unpaid";
-        return new()
+        var outstanding = dto.Total - dto.AmountPaid;
+        dto.Payable = outstanding < 0 ? 0 : outstanding;
+        dto.PaymentStatus = outstanding <= 0 ? "FullyPaid" : dto.AmountPaid > 0 ? "PartiallyPaid" : "Unpaid";
+        dto.PurchaseDateHijriDisplay = HijriDateHelper.FormatForDisplay(dto.PurchaseDateHijri);
+        return dto;
+    }
+
+    private static PurchaseDto ToDto(Purchase purchase) =>
+        WithDerivedFields(new()
         {
             Id = purchase.Id,
             SupplierId = purchase.SupplierId ?? 0,
@@ -619,14 +627,13 @@ public class PurchaseService : IPurchaseService
             PaymentTypeName = purchase.PaymentType?.Name,
             PurchaseDate = purchase.PurchaseDate,
             PurchaseDateHijri = purchase.PurchaseDateHijri,
-            PurchaseDateHijriDisplay = HijriDateHelper.FormatForDisplay(purchase.PurchaseDateHijri),
             Notes = purchase.Notes,
             BillNo = purchase.BillNo,
             CreatedAt = purchase.CreatedAt,
-            Total = total,
-            AmountPaid = amountPaid,
-            Payable = outstanding < 0 ? 0 : outstanding,
-            PaymentStatus = paymentStatus,
+            Total = purchase.PurchaseLines.Sum(l => l.Qty * l.UnitCost),
+            AmountPaid = purchase.PaymentAllocations
+                .Where(a => a.Payment != null && !a.Payment.IsReversed)
+                .Sum(a => a.AllocatedAmount),
             PurchaseLines = purchase.PurchaseLines.Select(l => new PurchaseLineDto
             {
                 Id = l.Id,
@@ -636,8 +643,7 @@ public class PurchaseService : IPurchaseService
                 Qty = l.Qty,
                 UnitCost = l.UnitCost
             }).ToList()
-        };
-    }
+        });
 
     /// <summary>
     /// Status-only updates omit BillNo (null) and must not wipe the stored value.

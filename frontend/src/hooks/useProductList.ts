@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
 
@@ -11,16 +11,18 @@ import { fetchProductsPageAsync } from '../core/products';
 import type { ProductStackParamList } from '../types/navigation.types';
 import type { ProductRow, ProductStockTab } from '../types/products.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useProductList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ProductStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.products.list());
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<ProductStockTab>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: ProductRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -33,14 +35,8 @@ export const useProductList = () => {
         fetchProductsPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allProducts = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
@@ -102,7 +98,7 @@ export const useProductList = () => {
     tabCounts,
     search,
     activeTab,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onTabChange: setActiveTab,

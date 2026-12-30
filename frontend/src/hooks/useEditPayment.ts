@@ -2,8 +2,9 @@ import { useCallback, useEffect } from 'react';
 
 import { Alert } from 'react-native';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
 import { useMetaStore } from '@stores/metaStore';
@@ -15,18 +16,16 @@ import { editPaymentValidationSchema } from '@utils/validation/paymentValidation
 
 import { AppConstants } from '@constants/appConstants';
 
+import { paymentDetailQuery } from '../core/detailQueries';
 import type { PaymentStackParamList } from '../types/navigation.types';
 import type { EditPaymentFormValues } from '../types/payments.types';
 
 export const useEditPayment = (paymentId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<PaymentStackParamList>>();
-  const {
-    currentPayment,
-    detailLoading,
-    fetchPaymentDetail,
-    updatePayment,
-    prepareDetailLoad,
-  } = usePaymentStore();
+  const { updatePayment } = usePaymentStore();
+  const { data: currentPayment = null, isLoading: detailLoading } = useQuery(
+    paymentDetailQuery(paymentId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const transModes = getList(AppConstants.META.TRANS_MODES).map((m) => ({
@@ -57,13 +56,6 @@ export const useEditPayment = (paymentId: number) => {
     },
   });
 
-  useFocusEffect(
-    useCallback(() => {
-      prepareDetailLoad();
-      void fetchPaymentDetail(paymentId);
-    }, [paymentId, prepareDetailLoad, fetchPaymentDetail]),
-  );
-
   useEffect(() => {
     if (currentPayment && currentPayment.id === paymentId) {
       formik.resetForm({
@@ -82,14 +74,14 @@ export const useEditPayment = (paymentId: number) => {
       navigation.goBack();
       return;
     }
-    Alert.alert(
-      i18n.t('payments.edit.discardTitle'),
-      i18n.t('payments.edit.discardMessage'),
-      [
-        { text: i18n.t('payments.edit.keepEditing'), style: 'cancel' },
-        { text: i18n.t('payments.edit.discard'), style: 'destructive', onPress: () => navigation.goBack() },
-      ],
-    );
+    Alert.alert(i18n.t('payments.edit.discardTitle'), i18n.t('payments.edit.discardMessage'), [
+      { text: i18n.t('payments.edit.keepEditing'), style: 'cancel' },
+      {
+        text: i18n.t('payments.edit.discard'),
+        style: 'destructive',
+        onPress: () => navigation.goBack(),
+      },
+    ]);
   }, [navigation, formik.dirty]);
 
   const onSubmit = useCallback(async () => {

@@ -33,6 +33,7 @@ export type DeviceStore = {
   pushToken: string | null;
   notificationsEnabled: boolean;
   hasBeenPrompted: boolean;
+  promptHydrated: boolean;
   registerForPush: () => Promise<void>;
   declineNotifications: () => Promise<void>;
   unregisterFromPush: () => Promise<void>;

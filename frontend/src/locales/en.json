@@ -19,6 +19,9 @@
     "active": "Active",
     "inactive": "Inactive",
     "errorGeneric": "An error occurred. Please try again.",
+    "crashTitle": "Something went wrong",
+    "crashBody": "This screen hit an unexpected problem. Your data is safe. Tap below to start again from the home screen.",
+    "crashRestart": "Start again",
     "saving": "Saving...",
     "hijriDateFallBack": "-",
     "calendarGregorian": "Gregorian",
@@ -924,8 +927,12 @@
     "searchPlaceholder": "Search by notes or category",
     "recent": "Recent",
     "thisMonth": "This month",
+    "filteredTotal": "Filtered total",
+    "filteredCategory": "{{name}}",
+    "filteredCount": "{{count}} expenses · {{total}}",
     "summaryMeta": "{{entries}} entries · {{categories}} categories",
     "totalCount": "{{count}} expenses",
+    "noFilterResults": "No expenses match this filter.",
     "empty": {
       "title": "No expenses yet",
       "subtitle": "Add your first expense to start tracking spending."
@@ -1068,10 +1075,17 @@
       "purchases": "Purchases",
       "officeExpenses": "Office Expenses",
       "homeExpenses": "Home Expenses",
+      "generalExpenses": "General Expenses",
+      "entertainmentExpenses": "Entertainment Expenses",
+      "cartidgeExpenses": "Cartidge Expenses",
+      "foldingExpenses": "Folding Expenses",
+      "billExpenses": "Bill Expenses",
+      "otherExpenses": "Other Expenses",
       "cashIn": "Cash In",
       "cashOut": "Cash Out",
       "bankIn": "Bank In",
-      "bankOut": "Bank Out"
+      "bankOut": "Bank Out",
+      "openingBalance": "Opening Balance"
     },
     "empty": {
       "title": "No transactions yet",

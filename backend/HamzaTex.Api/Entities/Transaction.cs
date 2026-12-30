@@ -6,12 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HamzaTex.Api.Entities;
 
-[Index(nameof(ClientId), Name = "IX_transactions_client_id")]
 [Index(nameof(ProductId), Name = "IX_transactions_product_id")]
-[Index(nameof(UserId), Name = "IX_transactions_user_id")]
-[Index(nameof(TransTypeId), Name = "IX_transactions_trans_type_id")]
 [Index(nameof(TransModeId), Name = "IX_transactions_trans_mode_id")]
-[Index(nameof(TransCategoryId), Name = "IX_transactions_trans_category_id")]
 [Index(nameof(TransDate), Name = "IX_transactions_trans_date")]
 [Index(nameof(ClientId), nameof(TransDate), Name = "IX_transactions_client_date")]
 [Index(nameof(TransTypeId), nameof(TransDate), Name = "IX_transactions_type_date")]
@@ -19,6 +15,8 @@ namespace HamzaTex.Api.Entities;
 [Index(nameof(OrderId), Name = "IX_transactions_order_id")]
 [Index(nameof(PurchaseId), Name = "IX_transactions_purchase_id")]
 [Index(nameof(InvoiceId), Name = "IX_transactions_invoice_id")]
+// Covering index for v_client_balance: category filter + per-client SUM(amount) read straight off the index.
+[Index(nameof(TransCategoryId), nameof(ClientId), nameof(Amount), Name = "IX_transactions_category_client_amount")]
 public partial class Transaction
 {
     [Key]

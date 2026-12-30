@@ -3,7 +3,7 @@ import { Modal, Text, TouchableOpacity, View } from 'react-native';
 
 import { colors } from '@theme/colors';
 
-import type { AppPermissionModalProps } from '@types/common.types';
+import type { AppPermissionModalProps } from '../../../types/common.types';
 
 import { styles } from './styles';
 

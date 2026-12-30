@@ -57,16 +57,20 @@ public class OrderController : BaseController
         return ToActionResult(response);
     }
 
-    /// <summary>Get all orders, paginated. Staff see only their own; Admin sees all.</summary>
+    /// <summary>Get all orders, paginated. Optional statusId and search (BillNo or client name) filter before paging. Staff see only their own; Admin sees all.</summary>
     [HttpGet]
     [Authorize(Policy = "Authenticated")]
     [ProducesResponseType(typeof(Response<PagedList<OrderDto>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAllOrdersPaginated([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
+    public async Task<IActionResult> GetAllOrdersPaginated(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] int? statusId = null,
+        [FromQuery] string? search = null)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
 
-        var response = await _orderService.GetAllPaginatedAsync(page, pageSize, userId.Value, IsAdmin());
+        var response = await _orderService.GetAllPaginatedAsync(page, pageSize, userId.Value, IsAdmin(), statusId, search);
         return ToActionResult(response);
     }
 
@@ -81,24 +85,6 @@ public class OrderController : BaseController
         if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
 
         var response = await _orderService.GetByIdAsync(id, userId.Value, IsAdmin());
-        return ToActionResult(response);
-    }
-
-    /// <summary>Filter orders by clientId, statusId, date range, and/or a free-text search matching BillNo or client name.</summary>
-    [HttpGet("filtered")]
-    [Authorize(Policy = "Authenticated")]
-    [ProducesResponseType(typeof(Response<List<OrderDto>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetFilteredOrders(
-        [FromQuery] int? clientId = null,
-        [FromQuery] int? statusId = null,
-        [FromQuery] DateOnly? dateFrom = null,
-        [FromQuery] DateOnly? dateTo = null,
-        [FromQuery] string? search = null)
-    {
-        var userId = GetUserId();
-        if (userId is null) return Unauthorized("User identifier is missing or invalid in the token.");
-
-        var response = await _orderService.GetFilteredAsync(clientId, statusId, dateFrom, dateTo, search, userId.Value, IsAdmin());
         return ToActionResult(response);
     }
 

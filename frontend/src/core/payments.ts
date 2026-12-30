@@ -12,6 +12,7 @@ import type {
   PaymentCreateViewModel,
   PaymentDto,
   PaymentDtoPagedList,
+  PaymentGetAllParams,
   PaymentSummaryDto,
   PaymentUpdateViewModel,
   UnallocatedCreditDto,
@@ -36,10 +37,10 @@ import type {
 export const fetchPaymentsPageAsync = async (
   page: number,
   pageSize: number,
-  includeReversed = false,
+  filters: Omit<PaymentGetAllParams, 'page' | 'pageSize'> = {},
 ): Promise<{ items: PaymentRow[]; hasNextPage: boolean }> => {
   try {
-    const res = await paymentGetAll({ page, pageSize, includeReversed });
+    const res = await paymentGetAll({ page, pageSize, ...filters });
     const r = parseApiResponse<PaymentDtoPagedList>(res, '');
     if (!r.success || !r.data) return { items: [], hasNextPage: false };
     return {

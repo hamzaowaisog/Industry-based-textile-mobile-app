@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
-
-import { useOrderStore } from '@stores/orderStore';
 
 import { STATUS_TAB_ID_MAP } from '@utils/helpers/orderContent';
 
@@ -14,18 +12,25 @@ import { queryKeys } from '@constants/queryKeys';
 import { fetchOrdersPageAsync } from '../core/orders';
 import type { OrderStackParamList } from '../types/navigation.types';
 import type { OrderRow, OrderStatusTab } from '../types/orders.types';
+import { useDebouncedValue } from './useDebouncedValue';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useOrderList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<OrderStackParamList>>();
-  const { prepareDetailLoad } = useOrderStore();
+  const isFocused = useRefreshOnFocus(queryKeys.orders.list());
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<OrderStatusTab>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
+  const debouncedSearch = useDebouncedValue(
+    search.trim(),
+    AppConstants.PAGINATION.SEARCH_DEBOUNCE_MS,
+  );
+  const statusId = STATUS_TAB_ID_MAP[activeTab];
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: OrderRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -33,36 +38,19 @@ export const useOrderList = () => {
       string[],
       number
     >({
-      queryKey: queryKeys.orders.list(),
+      queryKey: queryKeys.orders.list(statusId, debouncedSearch),
       queryFn: ({ pageParam }) =>
-        fetchOrdersPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
+        fetchOrdersPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE, {
+          statusId: statusId ?? undefined,
+          search: debouncedSearch || undefined,
+        }),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allOrders = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
-
-  const filtered = useMemo(() => {
-    let result = allOrders;
-    const statusId = STATUS_TAB_ID_MAP[activeTab];
-    if (statusId !== null) result = result.filter((o) => o.statusId === statusId);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (o) =>
-          o.clientName.toLowerCase().includes(q) || (o.billNo ?? '').toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [allOrders, activeTab, search]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -80,10 +68,9 @@ export const useOrderList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.ORDER_DETAIL, { orderId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onNewOrder = useCallback(() => {
@@ -95,11 +82,11 @@ export const useOrderList = () => {
   }, [downloadPdf]);
 
   return {
-    orders: filtered,
+    orders: allOrders,
     totalCount,
     search,
     activeTab,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onTabChange: setActiveTab,

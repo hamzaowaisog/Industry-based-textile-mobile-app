@@ -13,11 +13,12 @@ public sealed class ProductCreateViewModelValidation : AbstractValidator<Product
             .WithMessage("Name is required")
             .MaximumLength(255)
             .WithMessage("Name is Name must be less than 255 characters");
+        // NotNull (not NotEmpty): FluentValidation treats 0 as empty for numerics.
         RuleFor(x => x.Quantity)
-            .NotEmpty()
+            .NotNull()
             .WithMessage("Quantity is required")
-            .GreaterThan(0)
-            .WithMessage("Quantity must be greater than 0");
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Quantity cannot be negative");
         RuleFor(x => x.Sku)
             .NotEmpty()
             .WithMessage("SKU is required")
@@ -37,10 +38,10 @@ public sealed class ProductCreateViewModelValidation : AbstractValidator<Product
             .GreaterThan(0)
             .WithMessage("Default price must be greater than 0");
         RuleFor(x => x.ReorderLevel)
-            .NotEmpty()
+            .NotNull()
             .WithMessage("Reorder level is required")
-            .GreaterThan(0)
-            .WithMessage("Reorder level must be greater than 0");
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Reorder level cannot be negative");
     }
 }
 
@@ -76,9 +77,9 @@ public sealed class ProductUpdateViewModelValidation : AbstractValidator<Product
             .WithMessage("Quantity cannot be negative.")
             .When(x => x.Quantity.HasValue);
         RuleFor(x => x.ReorderLevel)
-            .NotEmpty()
+            .NotNull()
             .WithMessage("Reorder level is required")
-            .GreaterThan(0)
-            .WithMessage("Reorder level must be greater than 0");
+            .GreaterThanOrEqualTo(0)
+            .WithMessage("Reorder level cannot be negative");
     }
 }

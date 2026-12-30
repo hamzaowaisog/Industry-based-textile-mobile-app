@@ -1,23 +1,25 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
-import { useExpenseStore } from '@stores/expenseStore';
 import { useMetaStore } from '@stores/metaStore';
+
+import { buildExpenseMonthSummary } from '@utils/helpers/expenseMappers';
 
 import { AppConstants } from '@constants/appConstants';
 import { queryKeys } from '@constants/queryKeys';
 
-import { fetchExpenseMonthSummaryAsync, fetchExpensesPageAsync } from '../core/expenses';
+import { fetchExpenseMonthRowsAsync, fetchExpensesPageAsync } from '../core/expenses';
 import type { ExpenseCategoryFilter, ExpenseRow } from '../types/expenses.types';
 import type { ExpenseStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useExpenseList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ExpenseStackParamList>>();
-  const { prepareDetailLoad } = useExpenseStore();
+  const isFocused = useRefreshOnFocus(queryKeys.expenses.all);
   const getList = useMetaStore((s) => s.getList);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -34,7 +36,9 @@ export const useExpenseList = () => {
     [getList],
   );
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const categoryFilterId = activeCategory === 'all' ? undefined : activeCategory;
+
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: ExpenseRow[]; hasNextPage: boolean; totalCount: number },
       Error,
@@ -47,25 +51,18 @@ export const useExpenseList = () => {
         fetchExpensesPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
 
   const {
-    data: summary,
+    data: monthRows,
     isFetching: summaryFetching,
     refetch: refetchSummary,
   } = useQuery({
-    queryKey: queryKeys.expenses.monthSummary(),
-    queryFn: fetchExpenseMonthSummaryAsync,
-    staleTime: 0,
+    queryKey: queryKeys.expenses.monthSummary(categoryFilterId ?? 'all'),
+    queryFn: () => fetchExpenseMonthRowsAsync(categoryFilterId),
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchSummary();
-    }, [refetch, refetchSummary]),
-  );
 
   const allExpenses = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
   const totalCount = data?.pages[0]?.totalCount ?? 0;
@@ -85,6 +82,27 @@ export const useExpenseList = () => {
     return result;
   }, [allExpenses, search, activeCategory]);
 
+  const activeCategoryName = useMemo(() => {
+    if (activeCategory === 'all') return null;
+    return categories.find((c) => c.id === activeCategory)?.name ?? null;
+  }, [activeCategory, categories]);
+
+  const summary = useMemo(() => {
+    if (!monthRows) return null;
+    let rows = monthRows;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      rows = rows.filter(
+        (e) =>
+          (e.notes ?? '').toLowerCase().includes(q) || e.expenseTypeName.toLowerCase().includes(q),
+      );
+    }
+    return buildExpenseMonthSummary(rows);
+  }, [monthRows, search]);
+
+  const isFiltered = activeCategory !== 'all' || search.trim().length > 0;
+  const displayCount = isFiltered ? (summary?.entryCount ?? 0) : totalCount;
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([refetch(), refetchSummary()]);
@@ -101,10 +119,9 @@ export const useExpenseList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.EXPENSE_DETAIL, { expenseId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onAddExpense = useCallback(() => {
@@ -117,11 +134,14 @@ export const useExpenseList = () => {
 
   return {
     expenses: filtered,
-    totalCount,
-    summary: summary ?? null,
+    totalCount: displayCount,
+    summary,
     summaryLoading: summaryFetching && !refreshing,
+    summaryLabelKey: isFiltered ? 'expenses.filteredTotal' : 'expenses.thisMonth',
+    summaryLabelName: activeCategoryName,
+    isFiltered,
     search,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     categories,

@@ -1,12 +1,10 @@
-import { DrawerContentComponentProps, DrawerNavigationProp } from '@react-navigation/drawer';
+import { DrawerContentComponentProps } from '@react-navigation/drawer';
 
 import { DrawerComponent } from '@components/drawer';
 
 import { useDrawer } from '@hooks/useDrawer';
 
 import { AppConstants } from '@constants/appConstants';
-
-import { MainDrawerParamList } from '@types/navigation.types';
 
 const S = AppConstants.SCREENS.MAIN;
 
@@ -28,17 +26,12 @@ const DRAWER_STACK_LIST_SCREEN: Partial<Record<string, string>> = {
 
 export const DrawerContent = ({ state, navigation }: DrawerContentComponentProps) => {
   const { userName, roleId, onSignOut } = useDrawer();
-  const drawerNav = navigation as DrawerNavigationProp<MainDrawerParamList>;
 
   const activeRoute = state.routes[state.index]?.name ?? '';
 
   const handleNav = (routeId: string) => {
     const listScreen = DRAWER_STACK_LIST_SCREEN[routeId];
-    if (listScreen) {
-      drawerNav.navigate(routeId, { screen: listScreen });
-    } else {
-      drawerNav.navigate(routeId as keyof MainDrawerParamList);
-    }
+    navigation.navigate(routeId, listScreen ? { screen: listScreen } : undefined);
   };
   const handleSettings = () => {
     handleNav(AppConstants.SCREENS.MAIN.SETTINGS_STACK);

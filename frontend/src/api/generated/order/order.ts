@@ -26,11 +26,9 @@ import type {
 
 import type {
   OrderCreateViewModel,
-  OrderDtoListResponse,
   OrderDtoPagedListResponse,
   OrderDtoResponse,
   OrderGetAllOrdersPaginatedParams,
-  OrderGetFilteredOrdersParams,
   OrderLinesUpdateViewModel,
   OrderUpdateViewModel,
   Response
@@ -105,7 +103,7 @@ export const useOrderCreateOrder = <TError = OrderDtoResponse,
       return useMutation(getOrderCreateOrderMutationOptions(options), queryClient);
     }
     /**
- * @summary Get all orders, paginated. Staff see only their own; Admin sees all.
+ * @summary Get all orders, paginated. Optional statusId and search (BillNo or client name) filter before paging. Staff see only their own; Admin sees all.
  */
 export const orderGetAllOrdersPaginated = (
     params?: OrderGetAllOrdersPaginatedParams,
@@ -177,7 +175,7 @@ export function useOrderGetAllOrdersPaginated<TData = Awaited<ReturnType<typeof 
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Get all orders, paginated. Staff see only their own; Admin sees all.
+ * @summary Get all orders, paginated. Optional statusId and search (BillNo or client name) filter before paging. Staff see only their own; Admin sees all.
  */
 
 export function useOrderGetAllOrdersPaginated<TData = Awaited<ReturnType<typeof orderGetAllOrdersPaginated>>, TError = unknown>(
@@ -415,99 +413,6 @@ export const useOrderDeleteOrder = <TError = Response,
       return useMutation(getOrderDeleteOrderMutationOptions(options), queryClient);
     }
     /**
- * @summary Filter orders by clientId, statusId, date range, and/or a free-text search matching BillNo or client name.
- */
-export const orderGetFilteredOrders = (
-    params?: OrderGetFilteredOrdersParams,
- signal?: AbortSignal
-) => {
-
-
-      return axiosInstance<OrderDtoListResponse>(
-      {url: `/api/Order/filtered`, method: 'GET',
-        params, signal
-    },
-      );
-    }
-
-
-
-
-export const getOrderGetFilteredOrdersQueryKey = (params?: OrderGetFilteredOrdersParams,) => {
-    return [
-    `/api/Order/filtered`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getOrderGetFilteredOrdersQueryOptions = <TData = Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError = unknown>(params?: OrderGetFilteredOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getOrderGetFilteredOrdersQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof orderGetFilteredOrders>>> = ({ signal }) => orderGetFilteredOrders(params, signal);
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type OrderGetFilteredOrdersQueryResult = NonNullable<Awaited<ReturnType<typeof orderGetFilteredOrders>>>
-export type OrderGetFilteredOrdersQueryError = unknown
-
-
-export function useOrderGetFilteredOrders<TData = Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError = unknown>(
- params: undefined |  OrderGetFilteredOrdersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof orderGetFilteredOrders>>,
-          TError,
-          Awaited<ReturnType<typeof orderGetFilteredOrders>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useOrderGetFilteredOrders<TData = Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError = unknown>(
- params?: OrderGetFilteredOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof orderGetFilteredOrders>>,
-          TError,
-          Awaited<ReturnType<typeof orderGetFilteredOrders>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useOrderGetFilteredOrders<TData = Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError = unknown>(
- params?: OrderGetFilteredOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Filter orders by clientId, statusId, date range, and/or a free-text search matching BillNo or client name.
- */
-
-export function useOrderGetFilteredOrders<TData = Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError = unknown>(
- params?: OrderGetFilteredOrdersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof orderGetFilteredOrders>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getOrderGetFilteredOrdersQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-
-
-
-
-
-/**
  * @summary Replace all lines on a Pending or InProgress order. Syncs the linked Draft invoice. Blocked for Delivered/Cancelled orders.
  */
 export const orderUpdateOrderLines = (

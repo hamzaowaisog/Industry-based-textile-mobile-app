@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-
-import { useInvoiceStore } from '@stores/invoiceStore';
 
 import { INVOICE_STATUS_TAB_ID_MAP } from '@utils/helpers/invoiceContent';
 
@@ -15,17 +13,18 @@ import { fetchInvoicesPageAsync, fetchInvoicesSummaryAsync } from '../core/invoi
 import type { InvoiceRow, InvoiceStatusTab } from '../types/invoices.types';
 import type { InvoiceStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useInvoiceList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<InvoiceStackParamList>>();
-  const { prepareDetailLoad } = useInvoiceStore();
+  const isFocused = useRefreshOnFocus(queryKeys.invoices.list(), queryKeys.invoices.summary());
 
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<InvoiceStatusTab>('all');
   const [search, setSearch] = useState('');
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
-  const { data, isFetching, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
+  const { data, isLoading, isFetchingNextPage, fetchNextPage, hasNextPage, refetch } =
     useInfiniteQuery<
       { items: InvoiceRow[]; hasNextPage: boolean },
       Error,
@@ -38,21 +37,14 @@ export const useInvoiceList = () => {
         fetchInvoicesPageAsync(pageParam, AppConstants.PAGINATION.DEFAULT_PAGE_SIZE),
       initialPageParam: AppConstants.PAGINATION.DEFAULT_PAGE as number,
       getNextPageParam: (lastPage, pages) => (lastPage.hasNextPage ? pages.length + 1 : undefined),
-      staleTime: 0,
+      subscribed: isFocused,
     });
 
   const { data: summary, refetch: refetchSummary } = useQuery({
     queryKey: queryKeys.invoices.summary(),
     queryFn: fetchInvoicesSummaryAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-      void refetchSummary();
-    }, [refetch, refetchSummary]),
-  );
 
   const allInvoices = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
@@ -94,10 +86,9 @@ export const useInvoiceList = () => {
 
   const onPress = useCallback(
     (id: number) => {
-      prepareDetailLoad();
       navigation.navigate(AppConstants.SCREENS.MAIN.INVOICE_DETAIL, { invoiceId: id });
     },
-    [navigation, prepareDetailLoad],
+    [navigation],
   );
 
   const onCreateInvoice = useCallback(() => {
@@ -115,7 +106,7 @@ export const useInvoiceList = () => {
     totalPayable,
     search,
     activeTab,
-    loading: isFetching && !refreshing && !isFetchingNextPage,
+    loading: isLoading,
     refreshing,
     isFetchingNextPage,
     onTabChange: setActiveTab,

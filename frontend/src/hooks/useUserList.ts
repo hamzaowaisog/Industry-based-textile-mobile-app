@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { DrawerActions, useFocusEffect, useNavigation } from '@react-navigation/native';
+import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -11,26 +11,22 @@ import { fetchUsersAsync } from '../core/users';
 import type { UserStackParamList } from '../types/navigation.types';
 import type { UserFilter } from '../types/users.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useUserList = () => {
   const navigation = useNavigation<NativeStackNavigationProp<UserStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.users.list());
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
 
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<UserFilter>('all');
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: queryKeys.users.list(),
     queryFn: fetchUsersAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allUsers = useMemo(() => data ?? [], [data]);
   const totalCount = allUsers.length;
@@ -85,7 +81,7 @@ export const useUserList = () => {
     totalCount,
     search,
     filter,
-    loading: isFetching && !refreshing,
+    loading: isLoading,
     refreshing,
     onRefresh,
     onSearchChange: setSearch,

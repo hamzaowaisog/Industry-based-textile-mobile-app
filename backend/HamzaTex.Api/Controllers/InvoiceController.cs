@@ -162,7 +162,7 @@ public class InvoiceController : BaseController
     public async Task<IActionResult> GetAllPdf([FromQuery] int page = 1, [FromQuery] int pageSize = 10000)
     {
         var userId = GetUserId() ?? 0;
-        var result = await _invoiceService.GetAllPaginatedAsync(page, pageSize, userId, true);
+        var result = await _invoiceService.GetAllPaginatedAsync(page, pageSize, userId, true, maxPageSize: 10000);
         if (!result.Success || result.Data is null) return BadRequest(result.Message);
 
         var data        = result.Data.Items;

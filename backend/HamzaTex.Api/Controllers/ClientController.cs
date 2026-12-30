@@ -26,16 +26,20 @@ public class ClientController : BaseController
         _reportService = reportService;
     }
 
-    /// <summary>Get paginated clients. Staff see their own; Admin sees all clients across all users.</summary>
+    /// <summary>Get paginated clients. Optional clientTypeId and search (name or phone) filter before paging. Staff see their own; Admin sees all clients across all users.</summary>
     [HttpGet("Filtered")]
     [Authorize(Policy = "Authenticated")]
     [ProducesResponseType(typeof(Response<PagedList<ClientDto>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAllClientsFiltered(int page = 1, int pageSize = 5)
+    public async Task<IActionResult> GetAllClientsFiltered(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 5,
+        [FromQuery] int? clientTypeId = null,
+        [FromQuery] string? search = null)
     {
         if (GetUserIdOrUnauthorized(out var userId) is { } authError)
             return authError;
 
-        var response = await _clientService.GetAllPaginatedAsync(page, pageSize, userId, IsAdmin());
+        var response = await _clientService.GetAllPaginatedAsync(page, pageSize, userId, IsAdmin(), clientTypeId, search);
         return ToActionResult(response);
     }
 

@@ -5,6 +5,7 @@ using HamzaTex.Api.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace HamzaTex.Api.Services;
@@ -43,8 +44,12 @@ public class UserService : IUserService
     private readonly IRefreshTokenService _refreshTokenService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IPushNotificationService _pushNotificationService;
+    private readonly IMemoryCache _cache;
 
-    public UserService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext, IConfiguration configuration, IEmailSender emailSender, IEmailVerificationService emailVerificationService, ILogger<UserService> logger, IRefreshTokenService refreshTokenService, IHttpContextAccessor httpContextAccessor, IPushNotificationService pushNotificationService)
+    /// <summary>Cache key for the per-user IsActive flag checked on every JWT validation (Program.cs).</summary>
+    public static string ActiveCacheKey(int userId) => $"user-active:{userId}";
+
+    public UserService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext, IConfiguration configuration, IEmailSender emailSender, IEmailVerificationService emailVerificationService, ILogger<UserService> logger, IRefreshTokenService refreshTokenService, IHttpContextAccessor httpContextAccessor, IPushNotificationService pushNotificationService, IMemoryCache cache)
     {
         _userManager = userManager ?? throw new ArgumentNullException(nameof(userManager));
         _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
@@ -55,6 +60,7 @@ public class UserService : IUserService
         _refreshTokenService = refreshTokenService ?? throw new ArgumentNullException(nameof(refreshTokenService));
         _httpContextAccessor = httpContextAccessor ?? throw new ArgumentNullException(nameof(httpContextAccessor));
         _pushNotificationService = pushNotificationService ?? throw new ArgumentNullException(nameof(pushNotificationService));
+        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     }
 
     public async Task<Response<UserDto>> GetByIdAsync(int id)
@@ -148,6 +154,8 @@ public class UserService : IUserService
             return Response<UserDto>.ErrorResponse("Update failed", errors);
         }
 
+        _cache.Remove(ActiveCacheKey(user.Id));
+
         if (!model.IsActive)
         {
             var ipAddress = _httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -175,6 +183,7 @@ public class UserService : IUserService
             return Response.ErrorResponse("Delete failed", errors);
         }
 
+        _cache.Remove(ActiveCacheKey(user.Id));
         return Response.SuccessResponse("User deleted successfully.");
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -11,26 +11,22 @@ import { fetchClientBalancesAsync } from '../core/report';
 import type { ReportStackParamList } from '../types/navigation.types';
 import type { ClientBalanceTab } from '../types/reports.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 const CLIENT_TYPE_CUSTOMER = 'Customer';
 
 export const useClientBalanceReport = () => {
   const navigation = useNavigation<NativeStackNavigationProp<ReportStackParamList>>();
+  const isFocused = useRefreshOnFocus(queryKeys.reports.all);
   const { downloadPdf, isDownloading: isPdfDownloading } = usePdfDownload();
   const [tab, setTab] = useState<ClientBalanceTab>('customers');
   const [search, setSearch] = useState('');
 
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: queryKeys.reports.clientBalances(),
     queryFn: fetchClientBalancesAsync,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const allRows = data ?? [];
 
@@ -83,7 +79,7 @@ export const useClientBalanceReport = () => {
     totalSupplierBalance,
     customerCount: customerRows.length,
     supplierCount: supplierRows.length,
-    loading: isFetching,
+    loading: isLoading,
     tab,
     onTabChange: setTab,
     search,

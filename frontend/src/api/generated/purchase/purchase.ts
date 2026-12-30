@@ -26,11 +26,9 @@ import type {
 
 import type {
   PurchaseCreateViewModel,
-  PurchaseDtoListResponse,
   PurchaseDtoPagedListResponse,
   PurchaseDtoResponse,
   PurchaseGetAllPurchasesPaginatedParams,
-  PurchaseGetFilteredPurchasesParams,
   PurchaseLinesUpdateViewModel,
   PurchaseUpdateViewModel,
   Response
@@ -105,7 +103,7 @@ export const usePurchaseCreatePurchase = <TError = PurchaseDtoResponse,
       return useMutation(getPurchaseCreatePurchaseMutationOptions(options), queryClient);
     }
     /**
- * @summary Get all purchases, paginated. Staff see only their own; Admin sees all.
+ * @summary Get all purchases, paginated. Optional statusId and search (BillNo or supplier name) filter before paging. Staff see only their own; Admin sees all.
  */
 export const purchaseGetAllPurchasesPaginated = (
     params?: PurchaseGetAllPurchasesPaginatedParams,
@@ -177,7 +175,7 @@ export function usePurchaseGetAllPurchasesPaginated<TData = Awaited<ReturnType<t
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Get all purchases, paginated. Staff see only their own; Admin sees all.
+ * @summary Get all purchases, paginated. Optional statusId and search (BillNo or supplier name) filter before paging. Staff see only their own; Admin sees all.
  */
 
 export function usePurchaseGetAllPurchasesPaginated<TData = Awaited<ReturnType<typeof purchaseGetAllPurchasesPaginated>>, TError = unknown>(
@@ -415,99 +413,6 @@ export const usePurchaseDeletePurchase = <TError = Response,
       return useMutation(getPurchaseDeletePurchaseMutationOptions(options), queryClient);
     }
     /**
- * @summary Filter purchases by supplierId, statusId, date range, and/or a free-text search matching BillNo or supplier name.
- */
-export const purchaseGetFilteredPurchases = (
-    params?: PurchaseGetFilteredPurchasesParams,
- signal?: AbortSignal
-) => {
-
-
-      return axiosInstance<PurchaseDtoListResponse>(
-      {url: `/api/Purchase/filtered`, method: 'GET',
-        params, signal
-    },
-      );
-    }
-
-
-
-
-export const getPurchaseGetFilteredPurchasesQueryKey = (params?: PurchaseGetFilteredPurchasesParams,) => {
-    return [
-    `/api/Purchase/filtered`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getPurchaseGetFilteredPurchasesQueryOptions = <TData = Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError = unknown>(params?: PurchaseGetFilteredPurchasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData>>, }
-) => {
-
-const {query: queryOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getPurchaseGetFilteredPurchasesQueryKey(params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>> = ({ signal }) => purchaseGetFilteredPurchases(params, signal);
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type PurchaseGetFilteredPurchasesQueryResult = NonNullable<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>>
-export type PurchaseGetFilteredPurchasesQueryError = unknown
-
-
-export function usePurchaseGetFilteredPurchases<TData = Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError = unknown>(
- params: undefined |  PurchaseGetFilteredPurchasesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>,
-          TError,
-          Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePurchaseGetFilteredPurchases<TData = Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError = unknown>(
- params?: PurchaseGetFilteredPurchasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>,
-          TError,
-          Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>
-        > , 'initialData'
-      >, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePurchaseGetFilteredPurchases<TData = Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError = unknown>(
- params?: PurchaseGetFilteredPurchasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData>>, }
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Filter purchases by supplierId, statusId, date range, and/or a free-text search matching BillNo or supplier name.
- */
-
-export function usePurchaseGetFilteredPurchases<TData = Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError = unknown>(
- params?: PurchaseGetFilteredPurchasesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof purchaseGetFilteredPurchases>>, TError, TData>>, }
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getPurchaseGetFilteredPurchasesQueryOptions(params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return { ...query, queryKey: queryOptions.queryKey };
-}
-
-
-
-
-
-
-/**
  * @summary Replace all lines on a Pending or InProgress purchase. Syncs the linked Draft invoice. Blocked for Delivered/Cancelled purchases.
  */
 export const purchaseUpdatePurchaseLines = (

@@ -81,12 +81,9 @@ export type EditInvoiceFormValues = {
 };
 
 export type InvoiceStore = {
-  currentInvoice: InvoiceDetail | null;
-  detailLoading: boolean;
   submitting: boolean;
   error: string | null;
 
-  fetchInvoiceDetail: (invoiceId: number) => Promise<void>;
   createInvoice: (
     values: CreateInvoiceFormValues,
   ) => Promise<{ success: boolean; error?: string; invoiceId?: number }>;
@@ -99,8 +96,6 @@ export type InvoiceStore = {
     statusId: number,
   ) => Promise<{ success: boolean; error?: string }>;
   deleteInvoice: (invoiceId: number) => Promise<{ success: boolean; error?: string }>;
-  clearCurrentInvoice: () => void;
-  prepareDetailLoad: () => void;
 };
 
 export type InvoicePdfAction = 'view' | 'share';

@@ -45,13 +45,11 @@ public class StockMovementsService : IStockMovementsService
     private const int MovementSourceManual = 3;
 
     private readonly ApplicationDbContext _dbContext;
-    private readonly IProductService _productService;
     private readonly INotificationService _notification;
 
-    public StockMovementsService(ApplicationDbContext dbContext, IProductService productService, INotificationService notification)
+    public StockMovementsService(ApplicationDbContext dbContext, INotificationService notification)
     {
         _dbContext = dbContext;
-        _productService = productService;
         _notification = notification;
     }
 
@@ -59,7 +57,7 @@ public class StockMovementsService : IStockMovementsService
     {
         if (string.IsNullOrWhiteSpace(model.MovementDateHijri))
         {
-            var hijriOffset = (await _dbContext.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+            var hijriOffset = await _dbContext.GetHijriOffsetAsync();
             model.MovementDateHijri = HijriDateHelper.ToHijriString(model.MovementDate, hijriOffset);
         }
 
@@ -98,14 +96,12 @@ public class StockMovementsService : IStockMovementsService
                         "MovementSource must be 1 (Purchase), 2 (Sale), or 3 (Manual).");
             }
 
-            var product = await _productService.GetByIdAsync(model.ProductId, userId);
-            if (product is null || product.Data is null)
+            var productData = await LockProductAsync(model.ProductId);
+            if (productData is null)
             {
                 if (ownTransaction) await transaction!.RollbackAsync();
                 return Response<StockMovementsDto>.ErrorResponse("Product not found");
             }
-
-            var productData = product.Data;
 
             var unitCost = (model.UnitCost is null || model.UnitCost == 0)
                 ? (productData.DefaultCost ?? 0)
@@ -130,8 +126,10 @@ public class StockMovementsService : IStockMovementsService
             if (stockDelta < 0 && model.Qty > qtyBefore)
             {
                 if (ownTransaction) await transaction!.RollbackAsync();
+                var unitName = await _dbContext.Units.Where(u => u.Id == productData.UnitId)
+                    .Select(u => u.Name).FirstOrDefaultAsync();
                 return Response<StockMovementsDto>.ErrorResponse("Insufficient stock",
-                    $"Available: {qtyBefore} {productData.UnitName}, Requested: {model.Qty} {productData.UnitName}");
+                    $"Available: {qtyBefore} {unitName}, Requested: {model.Qty} {unitName}");
             }
             decimal qtyAfter = qtyBefore + stockDelta;
             productData.Quantity = qtyAfter;
@@ -174,31 +172,7 @@ public class StockMovementsService : IStockMovementsService
                 snapshotAvgCost = productData.AverageCost ?? productData.DefaultCost ?? 0;
             }
             // dimension == null (Adjustment with no override) — recorded for audit, no qty or average change
-
-            var updateDto = new UpdateProductByIdDto
-            {
-                Name = productData.Name,
-                Sku = productData.Sku,
-                UnitId = productData.UnitId,
-                DefaultCost = productData.DefaultCost,
-                DefaultPrice = productData.DefaultPrice,
-                Quantity = productData.Quantity,
-                ReorderLevel = productData.ReorderLevel,
-                IsActive = productData.IsActive,
-                AverageCost = productData.AverageCost,
-                AveragePrice = productData.AveragePrice,
-                CostChangeCount = productData.CostChangeCount,
-                PriceChangeCount = productData.PriceChangeCount,
-                TotalQuantityPurchased = productData.TotalQuantityPurchased,
-                TotalQuantitySold = productData.TotalQuantitySold,
-            };
-
-            var updateResult = await _productService.UpdateByIdAsync(model.ProductId, updateDto, userId);
-            if (!updateResult.Success)
-            {
-                if (ownTransaction) await transaction!.RollbackAsync();
-                return Response<StockMovementsDto>.ErrorResponse("Failed to update product", updateResult.Message);
-            }
+            // productData is the tracked, row-locked entity — the SaveChanges below persists its changes.
 
             var entity = ToEntity(model, resolvedMovementType, unitCost, unitPrice, snapshotAvgCost, snapshotAvgPrice);
             await _dbContext.StockMovements.AddAsync(entity);
@@ -225,14 +199,14 @@ public class StockMovementsService : IStockMovementsService
                     2 => ("stock_movement_out", "Stock Out (Sale)"),
                     _ => ("stock_movement_created", "Stock Movement Recorded"),
                 };
-                try { await _notification.CreateAsync(new CreateNotificationDto
+                await _notification.TryCreateAsync(new CreateNotificationDto
                 {
                     UserId = userId,
                     Type = notifType,
                     Title = notifTitle,
                     Body = $"{saved.Product?.Name ?? "Product"} — {model.Qty} {unitName} ({typeLabel})",
                     EntityId = saved.Id
-                }); } catch { }
+                });
             }
 
             // Low stock alert — only for Out movements after commit
@@ -241,35 +215,52 @@ public class StockMovementsService : IStockMovementsService
                 var newQty = productData.Quantity ?? 0;
                 if (newQty <= productData.ReorderLevel.Value)
                 {
-                    try { await _notification.CreateAsync(new CreateNotificationDto
+                    await _notification.TryCreateAsync(new CreateNotificationDto
                     {
                         UserId = userId,
                         Type = "low_stock",
                         Title = "Low Stock Alert",
                         Body = $"{productData.Name ?? "Product"} is below reorder level ({newQty} remaining)",
                         EntityId = model.ProductId
-                    }); } catch { }
+                    });
                 }
             }
             return Response<StockMovementsDto>.SuccessResponse(
                 ToDto(saved),
                 $"Stock movement recorded: {sourceLabel} → {typeLabel}.");
         }
-        catch (Exception ex)
+        catch
         {
             if (ownTransaction && transaction != null) await transaction.RollbackAsync();
-            return Response<StockMovementsDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
+    }
+
+    /// <summary>
+    /// Locks the product row and returns its latest committed values, so concurrent movements on the same
+    /// product run one after another instead of overwriting each other's Quantity / averages.
+    /// Must run inside a transaction: the lock is held until it ends.
+    /// </summary>
+    private async Task<Product?> LockProductAsync(int productId)
+    {
+        // The UPDATE takes the row lock. It must change a value: under REPEATABLE READ, MySQL shows a
+        // transaction the latest version of a row only once that transaction has modified it.
+        var locked = await _dbContext.Products
+            .Where(p => p.Id == productId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Version, p => p.Version + 1));
+        if (locked == 0) return null;
+
+        // A tracked instance (e.g. loaded via Order.OrderLines.Product) may be stale, and a query would not refresh it.
+        var tracked = _dbContext.Products.Local.FindEntry(productId);
+        if (tracked is null) return await _dbContext.Products.FirstAsync(p => p.Id == productId);
+
+        await tracked.ReloadAsync();
+        return tracked.Entity;
     }
 
     public async Task<Response<StockMovementsDto>> GetByIdAsync(int id, int userId)
     {
-        var movement = await _dbContext.StockMovements
-            .AsNoTracking()
-            .Include(sm => sm.Product)
-                .ThenInclude(p => p!.Unit)
-            .Include(sm => sm.MovementType)
-            .Include(sm => sm.MovementSource)
+        var movement = await ActiveStockMovementsQuery()
             .FirstOrDefaultAsync(sm => sm.Id == id);
 
         if (movement is null)
@@ -280,12 +271,7 @@ public class StockMovementsService : IStockMovementsService
 
     public async Task<Response<List<StockMovementsDto>>> GetAllAsync(int userId)
     {
-        var movements = await _dbContext.StockMovements
-            .AsNoTracking()
-            .Include(sm => sm.Product)
-                .ThenInclude(p => p!.Unit)
-            .Include(sm => sm.MovementType)
-            .Include(sm => sm.MovementSource)
+        var movements = await ActiveStockMovementsQuery()
             .OrderByDescending(sm => sm.MovementDate)
             .ToListAsync();
 
@@ -295,26 +281,21 @@ public class StockMovementsService : IStockMovementsService
 
     public async Task<Response<PagedList<StockMovementsDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin)
     {
-        var query = _dbContext.StockMovements
-            .AsNoTracking()
-            .Include(sm => sm.Product)
-                .ThenInclude(p => p!.Unit)
-            .Include(sm => sm.MovementType)
-            .Include(sm => sm.MovementSource)
-            .AsQueryable();
+        var query = ActiveStockMovementsQuery()
+            .OrderByDescending(sm => sm.MovementDate).ThenByDescending(sm => sm.Id);
 
-        query = query.OrderByDescending(sm => sm.MovementDate);
         var pagedList = await PagedList<StockMovementsDto>.CreateAsync(query.Select(sm => ToDto(sm)), page, pageSize);
         return Response<PagedList<StockMovementsDto>>.SuccessResponse(pagedList, "Stock movements fetched successfully.");
     }
 
     public async Task<Response<StockMovementsSummaryDto>> GetSummaryAsync(int userId, bool isAdmin)
     {
+        // Exclude movements whose product was deleted (ProductId set null by FK).
         var query = _dbContext.StockMovements
             .AsNoTracking()
             .Include(sm => sm.Product)
                 .ThenInclude(p => p!.Unit)
-            .AsQueryable();
+            .Where(sm => sm.ProductId != null);
 
         var inGroups = await query
             .Where(sm => sm.MovementTypeId == 1)
@@ -327,7 +308,6 @@ public class StockMovementsService : IStockMovementsService
             .GroupBy(sm => sm.Product!.Unit!.Name)
             .Select(g => new { UnitName = g.Key, Total = g.Sum(sm => sm.Qty ?? 0) })
             .ToListAsync();
-
         var inNamedUnits = inGroups.Where(g => g.UnitName != null).ToList();
         var outNamedUnits = outGroups.Where(g => g.UnitName != null).ToList();
 
@@ -350,13 +330,7 @@ public class StockMovementsService : IStockMovementsService
         DateOnly? dateTo,
         int userId)
     {
-        var query = _dbContext.StockMovements
-            .AsNoTracking()
-            .Include(sm => sm.Product)
-                .ThenInclude(p => p!.Unit)
-            .Include(sm => sm.MovementType)
-            .Include(sm => sm.MovementSource)
-            .AsQueryable();
+        var query = ActiveStockMovementsQuery();
 
         if (productId.HasValue)
             query = query.Where(sm => sm.ProductId == productId.Value);
@@ -383,16 +357,8 @@ public class StockMovementsService : IStockMovementsService
 
     public async Task<Response<List<StockMovementsDto>>> GetByProductIdAsync(int productId, int userId, bool isAdmin)
     {
-        var query = _dbContext.StockMovements
-            .AsNoTracking()
-            .Include(sm => sm.Product)
-                .ThenInclude(p => p!.Unit)
-            .Include(sm => sm.MovementType)
-            .Include(sm => sm.MovementSource)
+        var movements = await ActiveStockMovementsQuery()
             .Where(sm => sm.ProductId == productId)
-            .AsQueryable();
-
-        var movements = await query
             .OrderByDescending(sm => sm.MovementDate)
             .ToListAsync();
 
@@ -430,6 +396,13 @@ public class StockMovementsService : IStockMovementsService
 
             if (movement is null)
                 return Response<StockMovementsDto>.ErrorResponse("Not found", "Stock movement not found.");
+
+            if (movement.ProductId is null || movement.Product is null)
+            {
+                await transaction.RollbackAsync();
+                return Response<StockMovementsDto>.ErrorResponse("Not found",
+                    "Stock movement is linked to a deleted product and cannot be modified.");
+            }
 
             if (movement.MovementSourceId != MovementSourceManual || model.MovementSource != MovementSourceManual)
             {
@@ -498,10 +471,10 @@ public class StockMovementsService : IStockMovementsService
 
             return Response<StockMovementsDto>.SuccessResponse(ToDto(movement), "Stock movement updated and product stats recalculated.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response<StockMovementsDto>.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -516,6 +489,15 @@ public class StockMovementsService : IStockMovementsService
 
             if (movement is null)
                 return Response.ErrorResponse("Not found", "Stock movement not found.");
+
+            if (movement.ProductId is null)
+            {
+                // Orphan left after product delete — remove the row; nothing to replay.
+                _dbContext.StockMovements.Remove(movement);
+                await _dbContext.SaveChangesAsync();
+                await transaction.CommitAsync();
+                return Response.SuccessResponse("Orphan stock movement deleted.");
+            }
 
             if (movement.MovementSourceId != MovementSourceManual)
             {
@@ -546,10 +528,10 @@ public class StockMovementsService : IStockMovementsService
 
             return Response.SuccessResponse("Stock movement deleted and product stats recalculated.");
         }
-        catch (Exception ex)
+        catch
         {
             await transaction.RollbackAsync();
-            return Response.ErrorResponse("Internal server error", ex.Message);
+            throw;
         }
     }
 
@@ -637,6 +619,16 @@ public class StockMovementsService : IStockMovementsService
         int PriceChangeCount);
 
     // ── Mapping helpers ──────────────────────────────────────────────────────
+
+    /// <summary>Stock movements linked to an existing product only — excludes orphans left after product delete (FK SetNull).</summary>
+    private IQueryable<StockMovement> ActiveStockMovementsQuery() =>
+        _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(sm => sm.Product)
+                .ThenInclude(p => p!.Unit)
+            .Include(sm => sm.MovementType)
+            .Include(sm => sm.MovementSource)
+            .Where(sm => sm.ProductId != null);
 
     private static StockMovementsDto ToDto(StockMovement entity) => new()
     {

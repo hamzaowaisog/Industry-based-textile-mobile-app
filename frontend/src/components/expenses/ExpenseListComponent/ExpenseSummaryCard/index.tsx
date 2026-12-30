@@ -8,22 +8,31 @@ import { AppCard } from '@components/common/AppCard';
 import { AppDonutChart } from '@components/common/AppDonutChart';
 
 import { formatAmount, formatPKR } from '@utils/helpers/formatCurrency';
-import { getExpenseCategoryColor } from '@utils/helpers/expenseContent';
+import { getExpenseSliceColor } from '@utils/helpers/expenseContent';
 
 import { AppConstants } from '@constants/appConstants';
 
 import type { ExpenseSummaryCardProps } from '../../../../types/expenses.types';
 import { styles } from './styles';
 
-export const ExpenseSummaryCard = ({ summary, loading }: ExpenseSummaryCardProps) => {
+export const ExpenseSummaryCard = ({
+  summary,
+  loading,
+  labelKey = 'expenses.thisMonth',
+  labelName,
+}: ExpenseSummaryCardProps) => {
   const { t } = useTranslation();
 
   if (loading || !summary) return null;
 
-  const slices = summary.categories.map((c) => ({
+  const slices = summary.categories.map((c, index) => ({
     value: c.amount,
-    color: getExpenseCategoryColor(c.expenseTypeId),
+    color: getExpenseSliceColor(index),
   }));
+
+  const label = labelName
+    ? t('expenses.filteredCategory', { name: labelName }).toUpperCase()
+    : t(labelKey).toUpperCase();
 
   return (
     <View style={styles.wrap}>
@@ -31,7 +40,7 @@ export const ExpenseSummaryCard = ({ summary, loading }: ExpenseSummaryCardProps
         <View style={styles.topRow}>
           <AppDonutChart slices={slices} size={AppConstants.DONUT.SIZE} />
           <View style={styles.info}>
-            <Text style={styles.label}>{t('expenses.thisMonth').toUpperCase()}</Text>
+            <Text style={styles.label}>{label}</Text>
             <Text style={styles.total}>{formatPKR(summary.total)}</Text>
             <Text style={styles.meta}>
               {t('expenses.summaryMeta', {
@@ -43,12 +52,12 @@ export const ExpenseSummaryCard = ({ summary, loading }: ExpenseSummaryCardProps
         </View>
         {summary.categories.length > 0 && (
           <View style={styles.legendWrap}>
-            {summary.categories.map((c) => (
+            {summary.categories.map((c, index) => (
               <View key={c.expenseTypeId} style={styles.legendItem}>
                 <View
                   style={[
                     styles.legendDot,
-                    { backgroundColor: getExpenseCategoryColor(c.expenseTypeId) },
+                    { backgroundColor: getExpenseSliceColor(index) },
                   ]}
                 />
                 <Text style={styles.legendText} numberOfLines={1}>

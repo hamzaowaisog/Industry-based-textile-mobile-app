@@ -6,9 +6,11 @@ using HamzaTex.Api.Helpers;
 using HamzaTex.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using FluentValidation;
 using FluentValidation.AspNetCore;
@@ -84,6 +86,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole<int>>(options =>
 .AddDefaultTokenProviders();
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IUserRoleService, UserRoleService>();
 builder.Services.AddScoped<IClientTypeService, ClientTypeService>();
 builder.Services.AddScoped<IClientService, ClientService>();
@@ -167,9 +170,16 @@ builder.Services.AddAuthentication(options =>
                 return;
             }
 
-            var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
-            var user = await userManager.FindByIdAsync(userId.ToString());
-            if (user is null || !user.IsActive)
+            // Cached so every request doesn't hit the DB; UserService evicts on deactivate/delete.
+            var cache = context.HttpContext.RequestServices.GetRequiredService<IMemoryCache>();
+            var isActive = await cache.GetOrCreateAsync(UserService.ActiveCacheKey(userId), async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(60);
+                var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+                var user = await userManager.FindByIdAsync(userId.ToString());
+                return user?.IsActive ?? false;
+            });
+            if (!isActive)
             {
                 context.Fail("User account is inactive.");
             }
@@ -314,16 +324,49 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+// Last-resort handler: log the real exception, return the standard Response envelope with a
+// plain-language message. Exception text never reaches the client.
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    var ex = context.Features.Get<IExceptionHandlerFeature>()?.Error;
+    context.RequestServices.GetRequiredService<ILogger<Program>>()
+        .LogError(ex, "Unhandled exception on {Method} {Path}", context.Request.Method, context.Request.Path);
+
+    // Another request changed the same row first; nothing was saved.
+    if (ex is DbUpdateConcurrencyException)
+    {
+        context.Response.StatusCode = StatusCodes.Status409Conflict;
+        await context.Response.WriteAsJsonAsync(HamzaTex.Api.Helpers.Response.ErrorResponse(
+            "This record was just changed by someone else. Please try again."));
+        return;
+    }
+
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    await context.Response.WriteAsJsonAsync(HamzaTex.Api.Helpers.Response.ErrorResponse(
+        "Something went wrong on our side. Please try again."));
+}));
+
 app.UseForwardedHeaders();
 
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    dbContext.Database.Migrate();
-    await SeedData.EnsureSeedDataAsync(dbContext);
+    var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    try
+    {
+        dbContext.Database.Migrate();
+    }
+    catch (Exception ex)
+    {
+        // Failing closed: wrong schema is worse than a restart loop, but log clearly for Railway.
+        startupLogger.LogCritical(ex, "Database.Migrate() failed — API will not start.");
+        throw;
+    }
+
+    await SeedData.EnsureSeedDataAsync(dbContext, startupLogger);
 
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-    var startupLogger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     await SeedData.EnsureAdminUserAsync(userManager, builder.Configuration, startupLogger);
 }
 

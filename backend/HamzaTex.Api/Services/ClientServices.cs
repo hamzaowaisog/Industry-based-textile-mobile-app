@@ -21,8 +21,8 @@ public interface IClientService
     Task<Response<ClientDto>> SetActiveAsync(int id, SetClientActiveDto model, int userId, bool isAdmin);
     /// <summary>Delete a client by ID.</summary>
     Task<Response> DeleteByIdAsync(int id);
-    /// <summary>Get paginated clients. Scoped to the user unless isAdmin, in which case all clients are returned.</summary>
-    Task<Response<PagedList<ClientDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin);
+    /// <summary>Get paginated clients, optionally filtered by client type and a search on name or phone (applied before paging). Scoped to the user unless isAdmin, in which case all clients are returned.</summary>
+    Task<Response<PagedList<ClientDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? clientTypeId = null, string? search = null);
 }
 
 public class ClientService : IClientService
@@ -42,13 +42,20 @@ public class ClientService : IClientService
         _notificationService = notificationService;
     }
 
-    public async Task<Response<PagedList<ClientDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin)
+    public async Task<Response<PagedList<ClientDto>>> GetAllPaginatedAsync(int page, int pageSize, int userId, bool isAdmin, int? clientTypeId = null, string? search = null)
     {
         var query = _dbContext.Clients.AsNoTracking().AsQueryable();
         if (!isAdmin)
             query = query.Where(c => c.UserId == userId);
+        if (clientTypeId.HasValue)
+            query = query.Where(c => c.ClientTypeId == clientTypeId.Value);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(c => c.Name.Contains(term) || (c.Phone != null && c.Phone.Contains(term)));
+        }
 
-        query = query.Include(c => c.ClientType).OrderBy(c => c.Name);
+        query = query.Include(c => c.ClientType).OrderBy(c => c.Name).ThenBy(c => c.Id);
 
         var paged = await PagedList<Client>.CreateAsync(query, page, pageSize);
 
@@ -79,14 +86,14 @@ public class ClientService : IClientService
 
         if (model.UserId.HasValue)
         {
-            try { await _notificationService.CreateAsync(new CreateNotificationDto
+            await _notificationService.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = model.UserId.Value,
                 Type = "client_added",
                 Title = "New Client Added",
                 Body = $"{entity.Name} has been added as a client",
                 EntityId = entity.Id,
-            }); } catch { }
+            });
         }
 
         return Response<ClientDto>.SuccessResponse(ToDto(entity, null), "Client created.");

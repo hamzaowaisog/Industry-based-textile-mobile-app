@@ -1,6 +1,6 @@
 import type { PurchaseDto } from '@api/models';
 
-import type { PurchaseDetail, PurchaseRow } from '@types/purchases.types';
+import type { PurchaseDetail, PurchaseRow } from '../../types/purchases.types';
 
 export const mapApiPurchaseToRow = (p: PurchaseDto): PurchaseRow => ({
   id: p.id ?? 0,

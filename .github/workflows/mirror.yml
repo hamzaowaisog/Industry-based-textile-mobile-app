@@ -43,7 +43,7 @@ jobs:
           git config user.email "mirror@hamzatex.com"
           git config user.name "Mirror Bot"
           git checkout -b public-mirror
-          for path in .github .agent .agents .agentvibes .claude .cursor .vscode CLAUDE.md .mcp.json .graphifyignore skills-lock.json; do
+          for path in _bmad-output .github .agent .agents .agentvibes .claude .cursor .vscode CLAUDE.md .mcp.json .graphifyignore skills-lock.json; do
             if [ -e "$path" ]; then
               git rm -r --cached "$path" 2>/dev/null || true
               rm -rf "$path"

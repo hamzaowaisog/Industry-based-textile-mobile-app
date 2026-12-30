@@ -88,8 +88,9 @@ public class ExpenseTypeService : IExpenseTypeService
 
     public async Task<Response> DeleteByIdAsync(int id)
     {
-        if (id == 1 || id == 2)
-            return Response.ErrorResponse("Invalid operation", "Cannot delete seeded expense types (Office Expenses and Home Expenses are required by the system).");
+        if (ExpenseLedger.SeededTypeIds.Contains(id))
+            return Response.ErrorResponse("Invalid operation",
+                "Cannot delete seeded expense types — they are required by the system.");
 
         var entity = await _db.ExpenseTypes.FindAsync(id);
         if (entity is null)
@@ -139,7 +140,7 @@ public class ExpenseTypeService : IExpenseTypeService
 /// <summary>Expense CRUD with atomic ledger posting — every expense creates a corresponding Debit transaction.</summary>
 public interface IExpenseService
 {
-    /// <summary>Create an expense and atomically post a Debit transaction to the ledger. TransCategoryId is auto-derived from ExpenseTypeId for seeded types; must be supplied explicitly for custom types.</summary>
+    /// <summary>Create an expense and atomically post a Debit transaction to the ledger. TransCategoryId is auto-derived from ExpenseTypeId for seeded types; custom types match TransCategory by name or default to General Expenses.</summary>
     Task<Response<ExpenseDto>> CreateAsync(CreateExpenseDto model, int userId);
     /// <summary>Get expense by ID. Admin can access any expense; non-admins only their own.</summary>
     Task<Response<ExpenseDto>> GetByIdAsync(int id, int userId, bool isAdmin);
@@ -160,15 +161,6 @@ public class ExpenseService : IExpenseService
 
     private const int TransTypeDebit = 1;
 
-    // Auto-derive TransCategoryId from seeded ExpenseTypeId values.
-    // Office Expenses (1) → Office Expenses category (3)
-    // Home Expenses (2) → Home Expenses category (4)
-    private static readonly Dictionary<int, int> ExpenseTypeToCategoryMap = new()
-    {
-        { 1, 3 },
-        { 2, 4 }
-    };
-
     public ExpenseService(ApplicationDbContext db, INotificationService notification)
     {
         _db = db;
@@ -182,7 +174,7 @@ public class ExpenseService : IExpenseService
         if (expenseType is null)
             return Response<ExpenseDto>.ErrorResponse("Not found", "Expense type not found.");
 
-        // 2. Derive TransCategoryId
+        // 2. Derive TransCategoryId (seeded map → same-name category → General Expenses)
         int transCategoryId;
         if (model.TransCategoryId.HasValue)
         {
@@ -191,17 +183,20 @@ public class ExpenseService : IExpenseService
                 return Response<ExpenseDto>.ErrorResponse("Not found", "Transaction category not found.");
             transCategoryId = model.TransCategoryId.Value;
         }
-        else if (ExpenseTypeToCategoryMap.TryGetValue(model.ExpenseTypeId, out var derived))
+        else if (ExpenseLedger.TryGetCategoryForType(model.ExpenseTypeId, out var derived))
         {
             transCategoryId = derived;
         }
         else
         {
-            return Response<ExpenseDto>.ErrorResponse("Validation failed",
-                "This expense type has no default category mapping. Please provide TransCategoryId explicitly.");
+            // Only match against actual expense categories — matching Sales/Purchases/Cash In/etc.
+            // by name would silently post the debit into a non-expense P&L bucket.
+            var matchedByName = await _db.TransCategories.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Name == expenseType.Name && ExpenseLedger.CategoryIds.Contains(c.Id));
+            transCategoryId = matchedByName?.Id ?? ExpenseLedger.DefaultCategoryId;
         }
 
-        var hijriOffset = (await _db.SystemSettings.AsNoTracking().FirstOrDefaultAsync())?.HijriOffsetDays ?? 0;
+        var hijriOffset = await _db.GetHijriOffsetAsync();
         var expenseDateHijri = string.IsNullOrWhiteSpace(model.ExpenseDateHijri)
             ? HijriDateHelper.ToHijriString(model.ExpenseDate, hijriOffset)
             : model.ExpenseDateHijri;
@@ -248,14 +243,14 @@ public class ExpenseService : IExpenseService
 
             await txn.CommitAsync();
 
-            try { await _notification.CreateAsync(new CreateNotificationDto
+            await _notification.TryCreateAsync(new CreateNotificationDto
             {
                 UserId = userId,
                 Type = "expense_approved",
                 Title = "Expense Recorded",
                 Body = $"PKR {model.Amount:F2} expense recorded ({expenseType.Name ?? "Expense"})",
                 EntityId = expense.Id
-            }); } catch { }
+            });
 
             return await GetByIdAsync(expense.Id, userId, false);
         }

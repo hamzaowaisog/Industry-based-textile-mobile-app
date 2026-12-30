@@ -11,7 +11,7 @@ export interface ExpenseCreateViewModel {
   amount?: number;
   transModeId?: number;
   /**
-     * Optional. Auto-derived from ExpenseTypeId for seeded types (Office→3, Home→4). Required for custom expense types with no built-in mapping.
+     * Optional. Auto-derived from ExpenseTypeId for seeded types (1→3 … 8→15). Custom types match TransCategory by name or default to General Expenses (10).
      * @nullable
      */
   transCategoryId?: number | null;

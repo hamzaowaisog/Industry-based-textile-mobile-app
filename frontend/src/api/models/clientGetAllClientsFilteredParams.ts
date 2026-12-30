@@ -9,4 +9,6 @@
 export type ClientGetAllClientsFilteredParams = {
 page?: number;
 pageSize?: number;
+clientTypeId?: number;
+search?: string;
 };

@@ -69,7 +69,8 @@ export const PaymentDetailComponent = ({
 
   const config = getPaymentDirectionConfig(payment.paymentDirectionId);
   const received = isPaymentReceived(payment.paymentDirectionId);
-  const canEdit = canUpdate && !payment.isReversed;
+  // A reversed payment and its reversal are a fixed pair: the API rejects changes to either.
+  const isLocked = payment.isReversed || payment.originalPaymentId !== null;
   const allocatedTotal = payment.allocations.reduce(
     (sum, a) => sum + (a.allocatedAmount ?? 0),
     0,
@@ -90,7 +91,7 @@ export const PaymentDetailComponent = ({
               size={20}
               color={config.fg}
             />
-            {canEdit && (
+            {canUpdate && !isLocked && (
               <TouchableOpacity
                 style={[styles.heroNavBtn, submitting && styles.btnDisabled]}
                 onPress={() => onEdit(payment.id)}
@@ -100,7 +101,7 @@ export const PaymentDetailComponent = ({
                 <EditIcon size={20} color={config.fg} />
               </TouchableOpacity>
             )}
-            {canDelete && (
+            {canDelete && !isLocked && (
               <TouchableOpacity
                 style={[styles.heroDeleteBtn, submitting && styles.btnDisabled]}
                 onPress={onDelete}
@@ -225,7 +226,7 @@ export const PaymentDetailComponent = ({
         )}
       </ScrollView>
 
-      {canReverse && !payment.isReversed && (
+      {canReverse && !isLocked && (
         <AppBottomBar>
           <TouchableOpacity
             style={[styles.cancelBtn, submitting && styles.btnDisabled]}

@@ -1,6 +1,6 @@
-import React, { useCallback } from 'react';
+import React from 'react';
 
-import { useFocusEffect, useRoute } from '@react-navigation/native';
+import { useRoute } from '@react-navigation/native';
 
 import { StockMoveDetailComponent } from '@components/stockMovements/StockMoveDetailComponent';
 
@@ -12,12 +12,6 @@ const StockMoveDetailScreen = () => {
   const route = useRoute<StockMoveDetailScreenProps['route']>();
   const { movementId } = route.params;
   const handlers = useStockMoveDetail(movementId);
-
-  useFocusEffect(
-    useCallback(() => {
-      handlers.load();
-    }, [movementId]),
-  );
 
   return <StockMoveDetailComponent {...handlers} />;
 };

@@ -250,10 +250,4 @@ public class StockMovementsController : BaseController
 
         return File(_pdfService.CreateDocument(model), "application/pdf", $"stock-movement-{m.Id}.pdf");
     }
-
-    private bool IsAdmin()
-    {
-        var roleIdClaim = User.FindFirst("RoleId");
-        return roleIdClaim is not null && int.TryParse(roleIdClaim.Value, out var roleId) && roleId == 1;
-    }
 }

@@ -198,7 +198,9 @@ todo/
 planning/
 docs/superpowers/
 docs/mobile-design-prompt.md
-_bmad-output/
+_bmad-output/*
+# LedgerPal planning docs ARE tracked (the public mirror strips _bmad-output/)
+!_bmad-output/planning-artifacts/
 _bmad/
 .agent/
 .cursor/commands/
@@ -218,6 +220,7 @@ portfolio-content/
 !README.md
 !CLAUDE.md
 !frontend/CLAUDE.md
+!_bmad-output/planning-artifacts/*.md
 
 
 frontend/textile-erp

@@ -10,4 +10,6 @@ export type PaymentGetAllParams = {
 page?: number;
 pageSize?: number;
 includeReversed?: boolean;
+directionId?: number;
+search?: string;
 };

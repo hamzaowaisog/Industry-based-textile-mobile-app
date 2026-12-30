@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 
@@ -10,27 +10,19 @@ import { queryKeys } from '@constants/queryKeys';
 import { fetchTransactionDetailAsync } from '../core/transactions';
 import type { LedgerStackParamList } from '../types/navigation.types';
 import { usePdfDownload } from './usePdfDownload';
+import { useRefreshOnFocus } from './useRefreshOnFocus';
 
 export const useTransactionDetail = (transactionId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<LedgerStackParamList>>();
   const { downloadPdf, isDownloading: isDossierPdfDownloading } = usePdfDownload();
+  const isFocused = useRefreshOnFocus(queryKeys.transactions.detail(transactionId));
 
-  const {
-    data: transaction,
-    isFetching,
-    refetch,
-  } = useQuery({
+  const { data: transaction, isLoading } = useQuery({
     queryKey: queryKeys.transactions.detail(transactionId),
     queryFn: () => fetchTransactionDetailAsync(transactionId),
     enabled: !!transactionId,
-    staleTime: 0,
+    subscribed: isFocused,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
 
   const onBack = useCallback(() => {
     navigation.goBack();
@@ -45,7 +37,7 @@ export const useTransactionDetail = (transactionId: number) => {
 
   return {
     transaction: transaction ?? null,
-    loading: isFetching,
+    loading: isLoading,
     onBack,
     onDossierPdfPress,
     isDossierPdfDownloading,

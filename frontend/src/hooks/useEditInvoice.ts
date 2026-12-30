@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo } from 'react';
 
 import { Alert } from 'react-native';
 
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 
-import { useMetaStore } from '@stores/metaStore';
 import { useInvoiceStore } from '@stores/invoiceStore';
+import { useMetaStore } from '@stores/metaStore';
 
 import { sumInvoiceLines } from '@utils/helpers/invoiceContent';
 import i18n from '@utils/i18n';
@@ -16,8 +17,9 @@ import { editInvoiceValidationSchema } from '@utils/validation/invoiceValidation
 
 import { AppConstants } from '@constants/appConstants';
 
-import type { InvoiceStackParamList } from '../types/navigation.types';
+import { invoiceDetailQuery } from '../core/detailQueries';
 import type { EditInvoiceFormValues, InvoiceLineFormValues } from '../types/invoices.types';
+import type { InvoiceStackParamList } from '../types/navigation.types';
 
 const EMPTY_LINE: InvoiceLineFormValues = { productName: '', qty: '', unitPrice: '' };
 
@@ -30,13 +32,10 @@ const INITIAL_VALUES: EditInvoiceFormValues = {
 
 export const useEditInvoice = (invoiceId: number) => {
   const navigation = useNavigation<NativeStackNavigationProp<InvoiceStackParamList>>();
-  const {
-    currentInvoice,
-    detailLoading,
-    fetchInvoiceDetail,
-    updateInvoice,
-    prepareDetailLoad,
-  } = useInvoiceStore();
+  const { updateInvoice } = useInvoiceStore();
+  const { data: currentInvoice = null, isLoading: detailLoading } = useQuery(
+    invoiceDetailQuery(invoiceId),
+  );
   const getList = useMetaStore((s) => s.getList);
 
   const statusItems = getList(AppConstants.META.INVOICE_STATUSES).map((s) => ({
@@ -62,13 +61,6 @@ export const useEditInvoice = (invoiceId: number) => {
       navigation.goBack();
     },
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      prepareDetailLoad();
-      void fetchInvoiceDetail(invoiceId);
-    }, [invoiceId, prepareDetailLoad, fetchInvoiceDetail]),
-  );
 
   useEffect(() => {
     if (currentInvoice && currentInvoice.id === invoiceId) {
@@ -100,18 +92,14 @@ export const useEditInvoice = (invoiceId: number) => {
       navigation.goBack();
       return;
     }
-    Alert.alert(
-      i18n.t('invoices.edit.discardTitle'),
-      i18n.t('invoices.edit.discardMessage'),
-      [
-        { text: i18n.t('invoices.edit.keepEditing'), style: 'cancel' },
-        {
-          text: i18n.t('invoices.edit.discard'),
-          style: 'destructive',
-          onPress: () => navigation.goBack(),
-        },
-      ],
-    );
+    Alert.alert(i18n.t('invoices.edit.discardTitle'), i18n.t('invoices.edit.discardMessage'), [
+      { text: i18n.t('invoices.edit.keepEditing'), style: 'cancel' },
+      {
+        text: i18n.t('invoices.edit.discard'),
+        style: 'destructive',
+        onPress: () => navigation.goBack(),
+      },
+    ]);
   }, [navigation, formik.dirty]);
 
   const onFieldChange = useCallback(

@@ -16,3 +16,8 @@ export type ContactPickerSheetProps = {
   onClose: () => void;
   onSelect: (item: ContactPickItem) => void;
 };
+
+export type ContactRowProps = {
+  item: ContactPickItem;
+  onPress: (item: ContactPickItem) => void;
+};
